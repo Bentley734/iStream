@@ -1,4 +1,4 @@
-iStream development preview 0.2.2
+iStream development preview 0.2.3
 
 Reused from iPlex (Bentley734/iPlex), commit:
 eae7ac11f4b1eaed47ab7d0b0324d04e8207fc08
@@ -22,6 +22,7 @@ https://www.rivestream.app (including scrapper.rivestream.app)
 https://v3-cinemeta.strem.io/manifest.json
 https://novahd.cc
 https://cineruv.website (including the Cinejoy feed at api.movenerds.space)
+https://fli.cx (dedicated HLS source)
 https://moonflix.website (including player.moonflix.website)
 https://developer.plex.tv/pms/
 https://github.com/Stremio/stremio-addon-sdk

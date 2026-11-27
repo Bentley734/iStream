@@ -1,4 +1,4 @@
-iStream 0.2.2 development preview
+iStream 0.2.3 development preview
 
 A native Streamer replacement built with iPlex components.
 Targets macOS 14+, iOS/iPadOS 17+, and tvOS 17+.
@@ -9,6 +9,8 @@ What's included:
 - NOVA, Cineruv, Moonflix and Vumeto native movie/episode adapters.
 - Cinejoy via Cineruv plays natively on macOS, iOS and tvOS. It has its own
   toggle in Sources and uses the Cinejoy feed returned by Cineruv.
+- Flicx plays movies and individual TV episodes through its dedicated HLS
+  server. The source uses IMDb identifiers to match titles.
 - Watch in browser links for nine starred FMHY sites on macOS and iOS.
 - Configured Stremio manifest installation for direct HTTP(S) add-ons.
 - Plex PIN account linking, server discovery, and separate Movies and TV

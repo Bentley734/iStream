@@ -7,6 +7,7 @@
     "NOVA",
     "Cineruv",
     "Cinejoy via Cineruv",
+    "Flicx",
     "Moonflix",
     "Vumeto"
   ],
@@ -16,6 +17,48 @@
     "liveAccountValidated": false
   },
   "reviewedSites": [
+    {
+      "name": "flicx",
+      "homepage": "https://fli.cx",
+      "nativeAdapter": true,
+      "note": "Dedicated HLS tested for movie and episode playback in macOS VLCKit."
+    },
+    {
+      "name": "cno",
+      "homepage": "https://cno.to",
+      "nativeAdapter": false,
+      "note": "Movie and episode metadata returned normally. Media requests received HTTP 403."
+    },
+    {
+      "name": "nepu",
+      "homepage": "https://nepu.io",
+      "nativeAdapter": false,
+      "note": "Browser verification page returned."
+    },
+    {
+      "name": "lemovie",
+      "homepage": "https://lemovie.site",
+      "nativeAdapter": false,
+      "note": "The player uses a custom loader to decode media segments."
+    },
+    {
+      "name": "pressplay",
+      "homepage": "https://pressplayz.top",
+      "nativeAdapter": false,
+      "note": "The default embedded player's stream endpoint denied direct requests."
+    },
+    {
+      "name": "arc018",
+      "homepage": "https://arc018.stream",
+      "nativeAdapter": false,
+      "note": "Movie page returned an embedded player. No native stream verified."
+    },
+    {
+      "name": "flixtrz",
+      "homepage": "https://flixtrz.com",
+      "nativeAdapter": false,
+      "note": "The emitted HLS URL produced HTTP 500 on sample movies and episodes."
+    },
     {
       "name": "cinecat",
       "homepage": "https://cinecat.eu",

@@ -12,6 +12,7 @@ struct WebsiteSource: Codable, Identifiable, Hashable, Sendable {
         WebsiteSource(id: "cineruv", name: "Cineruv", homepage: URL(string: "https://cineruv.website")!),
         WebsiteSource(id: "cinejoy", name: "Cinejoy via Cineruv", homepage: URL(string: "https://cinejoy.pk")!),
         WebsiteSource(id: "vumeto", name: "Vumeto", homepage: URL(string: "https://vumeto.live")!),
+        WebsiteSource(id: "flicx", name: "Flicx", homepage: URL(string: "https://fli.cx")!),
         WebsiteSource(id: "moonflix", name: "Moonflix", homepage: URL(string: "https://moonflix.website")!)
     ]
     static func restoring(_ saved: [WebsiteSource]) -> [WebsiteSource] {
@@ -23,6 +24,9 @@ struct WebsiteSource: Codable, Identifiable, Hashable, Sendable {
         }
     }
     var sharesCineruvLookup: Bool { id == "cineruv" || id == "cinejoy" }
+    func matches(_ media: Media) -> Bool {
+        id == "flicx" ? FlicxResolver.imdbID(for: media) != nil : media.tmdbID != nil
+    }
 
     func resolver(http: HTTPClient = HTTPClient(), companion: WebsiteSource? = nil) -> (any WebsiteResolver)? {
         switch id {
@@ -33,6 +37,7 @@ struct WebsiteSource: Codable, Identifiable, Hashable, Sendable {
             JSONWebsiteResolver(id: id, name: name, endpoint: URL(string: "https://api.movenerds.space/api/stream")!,
                                 http: http, companion: companion)
         case "vumeto": VumetoResolver(http: http)
+        case "flicx": FlicxResolver(http: http)
         case "moonflix": MoonflixResolver(http: http)
         default: nil
         }
@@ -40,10 +45,21 @@ struct WebsiteSource: Codable, Identifiable, Hashable, Sendable {
 }
 
 protocol WebsiteResolver: Sendable {
+    func streams(_ media: Media, episode: Episode?) async throws -> StreamReport
+}
+
+protocol TMDBWebsiteResolver: WebsiteResolver {
     func streams(tmdbID: Int, type: String, episode: Episode?) async throws -> StreamReport
 }
 
-struct SevenMoviesResolver: WebsiteResolver {
+extension TMDBWebsiteResolver {
+    func streams(_ media: Media, episode: Episode?) async throws -> StreamReport {
+        guard let id = media.tmdbID else { throw SourceError.invalidResponse }
+        return try await streams(tmdbID: id, type: media.type, episode: episode)
+    }
+}
+
+struct SevenMoviesResolver: TMDBWebsiteResolver {
     var http = HTTPClient()
     let site = URL(string: "https://7movies.ws")!
     let embed = URL(string: "https://embed.vidrift.net")!
@@ -111,7 +127,7 @@ struct SevenMoviesResolver: WebsiteResolver {
     }
 }
 
-struct RiveResolver: WebsiteResolver {
+struct RiveResolver: TMDBWebsiteResolver {
     var http = HTTPClient()
     let root = URL(string: "https://scrapper.rivestream.app/api/provider")!
     func streams(tmdbID: Int, type: String, episode: Episode?) async throws -> StreamReport {
@@ -179,25 +195,24 @@ struct StreamingProvider: MediaProvider {
                         (try? await addons.streams(media, episode: episode)) ?? StreamReport(messages: ["Streaming add-ons could not be reached."])
                     }
                 }
-                if let id = media.tmdbID {
-                    let enabled = websites.filter(\.enabled)
-                    let cineruvSources = enabled.filter(\.sharesCineruvLookup)
-                    for website in enabled {
-                        if website.sharesCineruvLookup && website.id != cineruvSources.first?.id { continue }
-                        let companion = website.sharesCineruvLookup ? cineruvSources.dropFirst().first : nil
-                        operations.append {
-                            guard let resolver = website.resolver(http: http, companion: companion) else { return StreamReport(messages: ["\(website.name): adapter unavailable."]) }
-                            do { return try await resolver.streams(tmdbID: id, type: media.type, episode: episode) }
-                            catch {
-                                let names = [website.name, companion?.name].compactMap { $0 }.joined(separator: " / ")
-                                return StreamReport(messages: ["\(names): \(error.localizedDescription)"])
-                            }
+                let enabled = websites.filter(\.enabled)
+                let matches = enabled.filter { $0.matches(media) }
+                let cineruvSources = matches.filter(\.sharesCineruvLookup)
+                for website in matches {
+                    if website.sharesCineruvLookup && website.id != cineruvSources.first?.id { continue }
+                    let companion = website.sharesCineruvLookup ? cineruvSources.dropFirst().first : nil
+                    operations.append {
+                        guard let resolver = website.resolver(http: http, companion: companion) else { return StreamReport(messages: ["\(website.name): adapter unavailable."]) }
+                        do { return try await resolver.streams(media, episode: episode) }
+                        catch {
+                            let names = [website.name, companion?.name].compactMap { $0 }.joined(separator: " / ")
+                            return StreamReport(messages: ["\(names): \(error.localizedDescription)"])
                         }
                     }
-                } else if websites.contains(where: \.enabled) {
-                    continuation.yield(StreamReport(messages: ["This title has no TMDB identifier. Website sources cannot match it reliably."]))
                 }
-                if operations.isEmpty {
+                if matches.isEmpty && !enabled.isEmpty {
+                    continuation.yield(StreamReport(messages: ["The enabled website sources could not match this title’s identifiers."]))
+                } else if operations.isEmpty {
                     continuation.yield(StreamReport(messages: ["Enable a website source or add-on in Sources."]))
                 }
                 await withTaskGroup(of: StreamReport.self) { group in

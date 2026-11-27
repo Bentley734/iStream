@@ -1,6 +1,6 @@
 import Foundation
 
-struct MoonflixResolver: WebsiteResolver {
+struct MoonflixResolver: TMDBWebsiteResolver {
     var http = HTTPClient()
     func streams(tmdbID: Int, type: String, episode: Episode?) async throws -> StreamReport {
         await withTaskGroup(of: StreamReport.self) { group in

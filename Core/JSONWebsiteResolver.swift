@@ -1,6 +1,6 @@
 import Foundation
 
-struct JSONWebsiteResolver: WebsiteResolver {
+struct JSONWebsiteResolver: TMDBWebsiteResolver {
     let id: String
     let name: String
     let endpoint: URL

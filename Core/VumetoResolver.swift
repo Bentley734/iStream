@@ -1,6 +1,6 @@
 import Foundation
 
-struct VumetoResolver: WebsiteResolver {
+struct VumetoResolver: TMDBWebsiteResolver {
     var http = HTTPClient()
     private let player = URL(string: "https://vumeto.xyz")!
 
