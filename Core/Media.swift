@@ -30,6 +30,13 @@ struct Stream: Identifiable, Hashable, Sendable {
     var priority: Int = 0
     var audioLanguages: [String] = []
     var referer: URL? = nil
+    var fileExtension: String? = nil
+
+    var downloadableExtension: String? {
+        guard url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else { return nil }
+        let ext = (fileExtension ?? url.pathExtension).lowercased()
+        return ["mp4", "m4v", "mov", "mkv", "webm", "avi", "mpg", "mpeg"].contains(ext) ? ext : nil
+    }
 }
 struct Addon: Codable, Identifiable, Hashable, Sendable {
     let id: String

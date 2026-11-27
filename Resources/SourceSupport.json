@@ -8,6 +8,8 @@
     "Cineruv",
     "Cinejoy via Cineruv",
     "Flicx",
+    "Cno Beta",
+    "Q62",
     "Moonflix",
     "Vumeto"
   ],
@@ -27,7 +29,19 @@
       "name": "cno",
       "homepage": "https://cno.to",
       "nativeAdapter": false,
-      "note": "Movie and episode metadata returned normally. Media requests received HTTP 403."
+      "note": "The main site's media requests received HTTP 403. Its separately listed Beta player works natively."
+    },
+    {
+      "name": "cno beta",
+      "homepage": "https://beta.cno.to",
+      "nativeAdapter": true,
+      "note": "Public Beta master playlists tested for both movies and episodes in macOS VLCKit."
+    },
+    {
+      "name": "q62",
+      "homepage": "https://q62flix.ws",
+      "nativeAdapter": true,
+      "note": "Exact TMDB matching, audio-language metadata, and native movie and TV HLS playback verified."
     },
     {
       "name": "nepu",

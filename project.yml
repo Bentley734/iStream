@@ -3,8 +3,8 @@ options:
   createIntermediateGroups: true
 settings:
   SWIFT_VERSION: 5.0
-  MARKETING_VERSION: 0.2.3
-  CURRENT_PROJECT_VERSION: 5
+  MARKETING_VERSION: 0.2.4
+  CURRENT_PROJECT_VERSION: 6
   GENERATE_INFOPLIST_FILE: YES
   INFOPLIST_KEY_CFBundleDisplayName: iStream
   INFOPLIST_KEY_NSLocalNetworkUsageDescription: iStream connects to your Plex Media Server.
@@ -23,6 +23,7 @@ targets:
     settings:
       PRODUCT_NAME: iStream
       PRODUCT_BUNDLE_IDENTIFIER: net.bentley734.istream.macos
+      ASSETCATALOG_COMPILER_APPICON_NAME: DesktopIcon
       INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.entertainment
   iStream-iOS:
     type: application
@@ -35,6 +36,7 @@ targets:
     settings:
       PRODUCT_NAME: iStream
       PRODUCT_BUNDLE_IDENTIFIER: net.bentley734.istream.ios
+      ASSETCATALOG_COMPILER_APPICON_NAME: MobileIcon
       TARGETED_DEVICE_FAMILY: "1,2"
       INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
       INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -50,4 +52,6 @@ targets:
     settings:
       PRODUCT_NAME: iStream
       PRODUCT_BUNDLE_IDENTIFIER: net.bentley734.istream.tvos
+      ASSETCATALOG_COMPILER_APPICON_NAME: TVIcon
+      ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: Aurora Magenta
       INFOPLIST_KEY_UIBackgroundModes: [audio]

@@ -45,8 +45,12 @@ struct AppearanceView: View {
                     Text("Animation pauses when the app is inactive and respects Reduce Motion. Reduce Transparency uses an opaque background.")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(24).musicGlass(appearance, radius: 24)
+                #if os(tvOS)
+                TVAppIconView()
+                #endif
+                UpdatesView()
             }.frame(maxWidth: 900).padding(28).frame(maxWidth: .infinity)
         }
-        .streamPageBackground().foregroundStyle(appearance.text).navigationTitle("Appearance")
+        .streamPageBackground().foregroundStyle(appearance.text).navigationTitle("Settings")
     }
 }

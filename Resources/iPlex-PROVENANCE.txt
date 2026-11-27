@@ -1,4 +1,4 @@
-iStream development preview 0.2.3
+iStream development preview 0.2.4
 
 Reused from iPlex (Bentley734/iPlex), commit:
 eae7ac11f4b1eaed47ab7d0b0324d04e8207fc08
@@ -12,6 +12,8 @@ Sources/iStreamApp.swift: sidebar and poster-grid layout adapted from iPlex.
 Core/PlexKeychain.swift: iPlex credential store reused with an iStream service.
 Core/PlexClient.swift: asynchronous client adapted from the iPlex protocol flow.
 fetch-video-dependencies.sh: adapted pinned dependency fetcher.
+Sources/MacAppUpdates.swift and Resources/install-update.sh: adapted macOS
+updater, installer and rollback helper for the iStream GitHub releases.
 
 The catalog, website adapters, add-on client, library store, app shell, and
 provider tests are new iStream code. iPlex's working tree was not modified.
@@ -23,6 +25,8 @@ https://v3-cinemeta.strem.io/manifest.json
 https://novahd.cc
 https://cineruv.website (including the Cinejoy feed at api.movenerds.space)
 https://fli.cx (dedicated HLS source)
+https://beta.cno.to (dedicated HLS source)
+https://q62flix.ws (including api.q62flix.ws and proxy.7movie.ws)
 https://moonflix.website (including player.moonflix.website)
 https://developer.plex.tv/pms/
 https://github.com/Stremio/stremio-addon-sdk

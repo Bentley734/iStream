@@ -1,4 +1,4 @@
-iStream 0.2.3 development preview
+iStream 0.2.4 development preview
 
 A native Streamer replacement built with iPlex components.
 Targets macOS 14+, iOS/iPadOS 17+, and tvOS 17+.
@@ -11,6 +11,8 @@ What's included:
   toggle in Sources and uses the Cinejoy feed returned by Cineruv.
 - Flicx plays movies and individual TV episodes through its dedicated HLS
   server. The source uses IMDb identifiers to match titles.
+- Cno Beta and Q62 play directly in the app. Q62 matches TMDB identifiers
+  and supplies audio-language tags when available.
 - Watch in browser links for nine starred FMHY sites on macOS and iOS.
 - Configured Stremio manifest installation for direct HTTP(S) add-ons.
 - Plex PIN account linking, server discovery, and separate Movies and TV
@@ -26,6 +28,16 @@ What's included:
   and accessibility preferences. Animation pauses when inactive.
 - Audio-language filter and optional inclusion of unknown audio language.
   The player includes audio-track and embedded-subtitle selectors.
+- Clicking a sidebar row or blank sidebar space closes the current
+  title details. Clicking the active row keeps you in that section.
+- Download compatible direct video files from the stream list. Downloads
+  stores the files on this device and supports offline playback, cancellation,
+  and deletion. Mac, iPhone, and iPad can also save a copy to another location.
+- Settings includes Check for Updates. Mac downloads the GitHub release,
+  verifies its SHA-256 digest and app signature, and restarts to install
+  with a rollback if the new app cannot open. iOS and tvOS show the release
+  for manual signing and installation.
+- Apple TV includes three app icons under Settings → App Icon.
 - Classics and the Internet Archive provider have been removed.
 
 Getting started:
@@ -64,7 +76,7 @@ Build:
    There is no Developer ID notarization or App Store distribution setup.
 
 Tests (from this directory):
-for test in ProviderSmoke WebsiteSmoke PreferencesSmoke PlexSmoke AggregationSmoke; do
+for test in ProviderSmoke WebsiteSmoke PreferencesSmoke PlexSmoke AggregationSmoke DownloadAndUpdateSmoke; do
   xcrun swiftc -parse-as-library Core/*.swift Tests/$test.swift -o /tmp/istream-$test
   /tmp/istream-$test
 done
@@ -78,8 +90,11 @@ The source audit in
 Resources/SourceSupport.json separates implemented sources from sites
 reviewed but not integrated. Websites requiring browser verification or
 unsupported signed/encrypted playback flows are not counted as adapters.
-No torrent engine, DRM, external subtitle loading, offline downloads,
-cross-device sync, Plex transcode fallback, or automatic next episode.
+Downloads support direct HTTPS video files. HLS and DASH playlists are
+streamed. Apple TV stores downloads in the system cache and can reclaim
+that storage. Downloads run while the app is active.
+No torrent engine, DRM, external subtitle loading, cross-device sync,
+Plex transcode fallback, or automatic next episode.
 Physical iPhone/Apple TV playback has not been verified in this session.
 
 Storage:

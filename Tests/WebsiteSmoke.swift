@@ -41,13 +41,17 @@ struct WebsiteSmoke {
         guard CommandLine.arguments.contains("--live") else { return }
         let movie = Media(id: "tt1375666", provider: "addons", type: "movie", title: "Inception", tmdbID: 27205)
         let series = Media(id: "tt0903747", provider: "addons", type: "series", title: "Breaking Bad", tmdbID: 1396)
+        let mobLand = Media(id: "tmdb:247718", provider: "addons", type: "series", title: "MobLand", tmdbID: 247718)
+        let mobLandEpisode = Episode(id: "mobland:1:1", title: "Stick or Twist", season: 1, episode: 1)
         for website in WebsiteSource.defaults {
             let name = website.name
             let resolver = website.resolver()!
-            for (media, e) in [(movie, nil as Episode?), (series, episode as Episode?)] {
+            let television = website.id == "q62" ? (mobLand, mobLandEpisode) : (series, episode)
+            for (media, e) in [(movie, nil as Episode?), (television.0, television.1 as Episode?)] {
                 let kind = media.type
                 let result = try await resolver.streams(media, episode: e)
                 precondition(!result.streams.isEmpty, "\(name) \(kind) returned no streams")
+                if website.id == "q62" { precondition(result.streams[0].audioLanguages.contains("en")) }
                 var validated = 0
                 for stream in result.streams.prefix(20) {
                     var request = URLRequest(url: stream.url)

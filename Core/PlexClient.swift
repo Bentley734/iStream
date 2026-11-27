@@ -230,7 +230,10 @@ actor PlexClient {
             let audio = tracks.filter { $0["streamType"] as? Int == 2 }
             let languages = Array(Set(audio.flatMap { AudioLanguage.codes($0["languageCode"] ?? $0["language"]) })).sorted()
             let resolution = (media["videoResolution"] as? String).map { $0.lowercased() == "4k" ? "4K" : $0 + "p" } ?? "Original"
-            streams.append(Stream(id: "plex:\(reference.serverID):\(key):\(version)", name: "Plex", detail: resolution + " · " + (media["container"] as? String ?? "Original file"), url: url, priority: -1, audioLanguages: languages))
+            let container = media["container"] as? String
+            streams.append(Stream(id: "plex:\(reference.serverID):\(key):\(version)", name: "Plex",
+                                  detail: resolution + " · " + (container ?? "Original file"), url: url,
+                                  priority: -1, audioLanguages: languages, fileExtension: container))
         }
         return StreamReport(streams: streams, messages: streams.isEmpty ? ["Plex: no single-file version is available for direct playback."] : [])
     }

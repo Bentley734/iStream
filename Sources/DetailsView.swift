@@ -13,6 +13,7 @@ struct DetailsView: View {
     @AppStorage("iStreamIncludeUnknownAudio") private var includeUnknown = false
     let initial: Media
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var downloads: DownloadStore
     @EnvironmentObject private var plex: PlexStore
     @State private var detail: Media?
     @State private var detailLoaded = false
@@ -64,6 +65,7 @@ struct DetailsView: View {
                 }
                 if let error { Text(error).foregroundStyle(.orange) }
                 ForEach(visibleStreams) { stream in
+                    HStack(spacing: 12) {
                     Button {
                         playback = Playback(media: media, episode: episode, stream: stream)
                     } label: {
@@ -79,8 +81,10 @@ struct DetailsView: View {
                                 }
                             }
                             Spacer()
-                        }.padding(20).musicGlass(appearance, radius: 18, interactive: true)
+                        }.padding(20).contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                        downloadControl(for: stream).padding(.trailing, 16)
+                    }.musicGlass(appearance, radius: 18, interactive: true)
                 }
                 if !report.messages.isEmpty {
                     Button { showSourceStatus.toggle() } label: {
@@ -111,6 +115,21 @@ struct DetailsView: View {
         #else
         .fullScreenCover(item: $playback) { PlaybackView(playback: $0).environmentObject(library) }
         #endif
+    }
+    @ViewBuilder private func downloadControl(for stream: Stream) -> some View {
+        if stream.downloadableExtension != nil {
+            let id = DownloadedVideo.sourceID(media, episode: episode, stream: stream)
+            if downloads.active.contains(where: { $0.id == id }) {
+                Button("Cancel download", systemImage: "xmark.circle") { downloads.cancel(id) }
+                    .labelStyle(.iconOnly)
+            } else if downloads.completed.contains(where: { $0.sourceID == id }) {
+                Image(systemName: "checkmark.circle").accessibilityLabel("Downloaded")
+            } else {
+                Button("Download \(stream.name)", systemImage: "arrow.down.circle") {
+                    downloads.start(stream, media: media, episode: episode)
+                }.labelStyle(.iconOnly)
+            }
+        }
     }
     private var hero: some View {
         ViewThatFits(in: .horizontal) {

@@ -13,6 +13,8 @@ struct WebsiteSource: Codable, Identifiable, Hashable, Sendable {
         WebsiteSource(id: "cinejoy", name: "Cinejoy via Cineruv", homepage: URL(string: "https://cinejoy.pk")!),
         WebsiteSource(id: "vumeto", name: "Vumeto", homepage: URL(string: "https://vumeto.live")!),
         WebsiteSource(id: "flicx", name: "Flicx", homepage: URL(string: "https://fli.cx")!),
+        WebsiteSource(id: "q62", name: "Q62", homepage: URL(string: "https://q62flix.ws")!),
+        WebsiteSource(id: "cno", name: "Cno Beta", homepage: URL(string: "https://beta.cno.to")!),
         WebsiteSource(id: "moonflix", name: "Moonflix", homepage: URL(string: "https://moonflix.website")!)
     ]
     static func restoring(_ saved: [WebsiteSource]) -> [WebsiteSource] {
@@ -38,6 +40,8 @@ struct WebsiteSource: Codable, Identifiable, Hashable, Sendable {
                                 http: http, companion: companion)
         case "vumeto": VumetoResolver(http: http)
         case "flicx": FlicxResolver(http: http)
+        case "q62": Q62Resolver(http: http)
+        case "cno": CnoResolver(http: http)
         case "moonflix": MoonflixResolver(http: http)
         default: nil
         }
@@ -240,6 +244,7 @@ extension StreamReport {
                 streams[index].audioLanguages = Array(Set(streams[index].audioLanguages + stream.audioLanguages)).sorted()
                 streams[index].priority = min(streams[index].priority, stream.priority)
                 if streams[index].referer == nil { streams[index].referer = stream.referer }
+                if streams[index].fileExtension == nil { streams[index].fileExtension = stream.fileExtension }
             } else { streams.append(stream) }
         }
         messages += other.messages.filter { !messages.contains($0) }

@@ -6,17 +6,32 @@ import AVFAudio
 @main
 struct iStreamApp: App {
     @StateObject private var library = LibraryStore()
+    @StateObject private var downloads = DownloadStore()
+    #if os(macOS)
+    @StateObject private var updates = MacAppUpdates()
+    #endif
     init() {
-        #if !os(macOS)
+        #if os(macOS)
+        MacAppUpdates.recordLaunchingProcess()
+        #else
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         #endif
     }
     var body: some Scene {
         WindowGroup {
-            RootView().environmentObject(library).environmentObject(library.plex).preferredColorScheme(.dark)
+            RootView().environmentObject(library).environmentObject(library.plex)
+                .environmentObject(downloads).preferredColorScheme(.dark)
+                .alert("Downloads", isPresented: Binding(get: { downloads.failure != nil },
+                       set: { if !$0 { downloads.failure = nil } })) {
+                    Button("OK") { downloads.failure = nil }
+                } message: {
+                    Text(downloads.failure ?? "")
+                }
 
                 #if os(macOS)
+                .environmentObject(updates)
+                .task { updates.acknowledgeLaunch() }
                 .frame(minWidth: 900, minHeight: 620)
                 #endif
         }
@@ -24,7 +39,7 @@ struct iStreamApp: App {
 }
 
 enum Section: String, CaseIterable, Identifiable {
-    case movies = "Movies", series = "TV Shows", saved = "Watchlist", history = "Continue Watching", sources = "Sources", appearance = "Settings"
+    case movies = "Movies", series = "TV Shows", saved = "Watchlist", history = "Continue Watching", downloads = "Downloads", sources = "Sources", appearance = "Settings"
     var id: Self { self }
     var icon: String {
         switch self {
@@ -32,6 +47,7 @@ enum Section: String, CaseIterable, Identifiable {
         case .series: "tv"
         case .saved: "bookmark"
         case .history: "play.circle"
+        case .downloads: "arrow.down.circle"
         case .sources: "antenna.radiowaves.left.and.right"
         case .appearance: "gearshape"
         }
@@ -56,7 +72,11 @@ struct StreamBackground: View {
 
 struct RootView: View {
     @MusicAppearance private var appearance
-    @State private var selection: Section? = .movies
+    @State private var selection: Section = .movies
+    @State private var detailPath: [Media] = []
+    #if os(iOS)
+    @State private var compactColumn: NavigationSplitViewColumn = .sidebar
+    #endif
     var body: some View {
         root.tint(appearance.accent).foregroundStyle(appearance.text)
     }
@@ -64,30 +84,29 @@ struct RootView: View {
         #if os(tvOS)
         TabView {
             ForEach(Section.allCases) { section in
-                NavigationStack { content(section) }.tabItem { Label(section.rawValue, systemImage: section.icon) }
+                NavigationStack { navigationContent(section) }.tabItem { Label(section.rawValue, systemImage: section.icon) }
             }
         }
         #elseif os(macOS)
         HStack(spacing: 0) {
             desktopSidebar.frame(width: 216)
-            NavigationStack { content(selection ?? .movies).id(selection).pageTransition(on: selection) }
+            NavigationStack(path: $detailPath) { navigationContent(selection) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped().musicGlass(appearance, radius: 22).clipShape(RoundedRectangle(cornerRadius: 22)).padding(7)
         }.background { StreamBackground() }
         #else
-        NavigationSplitView {
-            List(Section.allCases, selection: $selection) { section in
-                Label(section.rawValue, systemImage: section.icon)
-                    .font(.headline).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10).musicGlass(appearance, radius: 14, interactive: true).tag(section)
+        NavigationSplitView(preferredCompactColumn: $compactColumn) {
+            List(Section.allCases) { section in
+                sidebarButton(section)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)
             }
             .scrollContentBackground(.hidden)
             .background { StreamBackground() }
             .navigationTitle("iStream")
             .navigationSplitViewColumnWidth(min: 180, ideal: 220)
+            .simultaneousGesture(TapGesture().onEnded { closeDetails() })
         } detail: {
-            NavigationStack { content(selection ?? .movies).id(selection).pageTransition(on: selection) }
+            NavigationStack(path: $detailPath) { navigationContent(selection) }
         }
         #endif
     }
@@ -100,7 +119,7 @@ struct RootView: View {
                         Text("iStream").font(.system(size: 29, weight: .semibold, design: .rounded))
                     }.foregroundStyle(appearance.text).padding(.bottom, 10)
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach([Section.movies, .series, .saved, .history]) { sidebarButton($0) }
+                        ForEach([Section.movies, .series, .saved, .history, .downloads]) { sidebarButton($0) }
                     }
                 }.padding(24)
             }.frame(maxHeight: .infinity)
@@ -109,9 +128,17 @@ struct RootView: View {
                 sidebarButton(.appearance)
             }.padding(.horizontal, 24).padding(.bottom, 24).padding(.top, 10)
         }.musicGlass(appearance, radius: 20).padding(7)
+            .contentShape(Rectangle())
+            .simultaneousGesture(TapGesture().onEnded { closeDetails() })
     }
     private func sidebarButton(_ section: Section) -> some View {
-        Button { selection = section } label: {
+        Button {
+            closeDetails()
+            selection = section
+            #if os(iOS)
+            compactColumn = .detail
+            #endif
+        } label: {
             Label { Text(section.rawValue).lineLimit(2) } icon: { Image(systemName: section.icon).frame(width: 20) }
                 .font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 11).padding(.vertical, 10)
@@ -121,9 +148,22 @@ struct RootView: View {
         }.buttonStyle(.plain).glassHover()
             .accessibilityAddTraits(selection == section ? [.isSelected] : [])
     }
+
+    private func closeDetails() {
+        if !detailPath.isEmpty { detailPath.removeAll() }
+    }
+
+    private func navigationContent(_ section: Section) -> some View {
+        content(section)
+            .id(section)
+            .pageTransition(on: section)
+            .navigationDestination(for: Media.self) { DetailsView(initial: $0) }
+    }
+
     @ViewBuilder private func content(_ section: Section) -> some View {
         if section == .sources { SourcesView() }
         else if section == .appearance { AppearanceView() }
+        else if section == .downloads { DownloadsView() }
         else { CatalogView(section: section) }
     }
 }
@@ -227,7 +267,7 @@ struct CatalogView: View {
         let layout = VideoPosterGridLayout(availableWidth: availableWidth)
         return LazyVGrid(columns: layout.columns, spacing: 18) {
             ForEach(shown, id: \.key) { media in
-                NavigationLink { DetailsView(initial: media) } label: {
+                NavigationLink(value: media) {
                     PosterView(media: media, posterWidth: layout.posterWidth)
                 }.buttonStyle(.plain)
             }
@@ -243,7 +283,7 @@ struct CatalogView: View {
             return "Browse your Plex library or discover titles from your streaming sources."
         case .saved: return "Your next movie night starts here."
         case .history: return "Pick up where you left off."
-        case .sources, .appearance: return ""
+        case .downloads, .sources, .appearance: return ""
         }
     }
     private func load() async {
