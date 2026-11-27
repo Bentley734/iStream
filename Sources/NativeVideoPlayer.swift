@@ -19,6 +19,8 @@ struct NativeVideoPlayer: View {
 
     #if os(macOS)
     @Environment(\.macVideoPresentation) private var presentation
+    @State private var isFullscreen = false
+    @State private var fullscreenFill = true
     #endif
     @State private var player = VLCMediaPlayer(options: ["--quiet", "--no-interact"])
     @State private var current = 0.0
@@ -29,6 +31,8 @@ struct NativeVideoPlayer: View {
     @State private var ended = false
     @State private var scrubbing = false
     @State private var scrubPosition = 0.0
+    @State private var inlineFill = false
+    @State private var framing = VideoFraming()
     @State private var subtitles: [SubtitleTrack] = []
     @State private var selectedSubtitle: Int32 = -1
     @State private var subtitleDefaultApplied = false
@@ -42,12 +46,34 @@ struct NativeVideoPlayer: View {
         let name: String
     }
 
+    private var fillsViewport: Bool {
+        #if os(macOS)
+        if isFullscreen { return fullscreenFill }
+        #endif
+        return inlineFill
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             drawable.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay {
                     if !ready { ProgressView("Opening video…").allowsHitTesting(false) }
                 }
+            controls
+        }
+        #if os(tvOS)
+        .onPlayPauseCommand(perform: toggle)
+        #endif
+        .task(id: url) { await play() }
+        .onDisappear {
+            if ready { progress(current, ended) }
+            player.stop()
+            player.media = nil
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 0) {
             HStack(spacing: 14) {
                 Button("Back 10 seconds", systemImage: "gobackward.10") { seek(current - 10) }
                     .labelStyle(.iconOnly).disabled(!seekable)
@@ -69,6 +95,14 @@ struct NativeVideoPlayer: View {
                 }.disabled(!seekable || duration <= 0)
                 #endif
                 Text(time(duration)).monospacedDigit()
+                Button(fillsViewport ? "Fit Video" : "Fill Screen",
+                       systemImage: fillsViewport ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                    toggleFill()
+                }
+                #if !os(tvOS)
+                .labelStyle(.iconOnly)
+                .help(fillsViewport ? "Fit Video" : "Fill Screen")
+                #endif
             }
             .font(.callout)
             .padding(.horizontal, 16).padding(.bottom, 10)
@@ -93,30 +127,38 @@ struct NativeVideoPlayer: View {
             }
             .font(.callout).padding(.horizontal, 16).padding(.bottom, 8)
         }
-        #if os(tvOS)
-        .onPlayPauseCommand(perform: toggle)
+    }
+
+    private func toggleFill() {
+        let fill = !fillsViewport
+        #if os(macOS)
+        if isFullscreen { fullscreenFill = fill }
+        else { inlineFill = fill }
+        #else
+        inlineFill = fill
         #endif
-        .task(id: url) { await play() }
-        .onDisappear {
-            if ready { progress(current, ended) }
-            player.stop()
-            player.media = nil
-        }
+        framing.setFill(fill, player: player)
     }
 
     @ViewBuilder private var drawable: some View {
         #if os(macOS)
         if let presentation {
-            MacVideoSurface<VLCVideoView>(presentation: presentation, make: {
-                let view = VLCVideoView()
+            MacVideoSurface<MacVLCViewport>(presentation: presentation, make: {
+                let view = MacVLCViewport()
+                view.onResize = { size in framing.resize(to: size, player: player) }
                 player.drawable = view
                 return view
             }, release: { view in
                 if player.drawable as? NSView === view { player.drawable = nil }
-            }, togglePlayback: toggle)
+            }, togglePlayback: toggle, fullscreenChanged: { fullscreen in
+                isFullscreen = fullscreen
+                framing.setFill(fullscreen ? fullscreenFill : inlineFill, player: player)
+            },
+               fullscreenControls: AnyView(controls.padding(.top, 12).environment(\.colorScheme, .dark)),
+               playing: playing, scrubbing: scrubbing)
         }
         #else
-        VideoDrawable(player: player)
+        VideoDrawable(player: player, framing: framing)
         #endif
     }
 
@@ -241,26 +283,77 @@ struct NativeVideoPlayer: View {
     }
 }
 
+/// Give VLC the viewport's aspect ratio as a crop. Its automatic scaling then fills the view
+/// without stretching the picture or changing the video drawable.
+@MainActor
+private final class VideoFraming {
+    private var viewport = CGSize.zero
+    private var fill = false
+    private var appliedRatio: Int?
+
+    func resize(to size: CGSize, player: VLCMediaPlayer) {
+        viewport = size
+        apply(to: player)
+    }
+
+    func setFill(_ fill: Bool, player: VLCMediaPlayer) {
+        self.fill = fill
+        apply(to: player)
+    }
+
+    private func apply(to player: VLCMediaPlayer) {
+        let aspect = viewport.width / viewport.height
+        let ratio = fill && aspect.isFinite && (0.001...1000).contains(aspect)
+            ? Int((aspect * 1000).rounded()) : nil
+        guard ratio != appliedRatio else { return }
+        appliedRatio = ratio
+        if let ratio {
+            "\(ratio):1000".withCString { player.videoCropGeometry = UnsafeMutablePointer(mutating: $0) }
+        } else {
+            player.videoCropGeometry = nil
+        }
+    }
+}
+
 #if os(macOS)
 extension EnvironmentValues {
     @Entry var macVideoPresentation: MacVideoPresentation?
 }
+
+private final class MacVLCViewport: VLCVideoView {
+    var onResize: ((CGSize) -> Void)?
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        onResize?(newSize)
+    }
+}
 #else
 private struct VideoDrawable: UIViewRepresentable {
     let player: VLCMediaPlayer
+    let framing: VideoFraming
 
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+    final class Viewport: UIView {
+        var onResize: ((CGSize) -> Void)?
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            onResize?(bounds.size)
+        }
+    }
+
+    func makeUIView(context: Context) -> Viewport {
+        let view = Viewport()
         view.backgroundColor = .black
+        view.onResize = { size in framing.resize(to: size, player: player) }
         player.drawable = view
         return view
     }
 
-    func updateUIView(_ view: UIView, context: Context) {}
+    func updateUIView(_ view: Viewport, context: Context) {}
 
     func makeCoordinator() -> VLCMediaPlayer { player }
 
-    static func dismantleUIView(_ view: UIView, coordinator: VLCMediaPlayer) {
+    static func dismantleUIView(_ view: Viewport, coordinator: VLCMediaPlayer) {
         if coordinator.drawable as? UIView === view { coordinator.drawable = nil }
     }
 }

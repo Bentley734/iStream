@@ -12,10 +12,6 @@ struct AppearanceView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label("Liquid Glass", systemImage: "sparkles").font(.largeTitle.bold())
-                    Text("The same glass surfaces and flowing gradients as iPlex.").foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(24).musicGlass(appearance, radius: 24)
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Glass surfaces").font(.title2.bold())
                     Picker("Tint", selection: $tint) {

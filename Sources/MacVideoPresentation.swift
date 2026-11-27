@@ -14,22 +14,40 @@ final class MacVideoPresentation: NSObject, NSWindowDelegate {
     private var floatingFrame: NSRect?
     private var keepOnTop = true
     private var togglePlayback: (() -> Void)?
+    private var fullscreenChanged: ((Bool) -> Void)?
+    private var fullscreenControls: AnyView?
+    private weak var controlsHost: NSHostingView<AnyView>?
+    private var playing = false
+    private var scrubbing = false
 
-    func attach(_ video: NSView, to inline: NSView, togglePlayback: @escaping () -> Void) {
+    func updateControls(_ controls: AnyView, playing: Bool, scrubbing: Bool) {
+        fullscreenControls = controls
+        controlsHost?.rootView = controls
+        self.playing = playing
+        self.scrubbing = scrubbing
+        window?.setControlsAutoHide(playing && !scrubbing)
+    }
+
+    func attach(_ video: NSView, to inline: NSView, togglePlayback: @escaping () -> Void,
+                fullscreenChanged: @escaping (Bool) -> Void) {
         self.video?.removeFromSuperview()
         self.video = video
         self.inline = inline
         self.togglePlayback = togglePlayback
+        self.fullscreenChanged = fullscreenChanged
         if let surface = window?.contentView?.subviews.first { mount(in: surface) }
         else { mount(in: inline) }
     }
 
     func detach(from inline: NSView) {
         guard self.inline === inline else { return }
+        fullscreenChanged = nil
+        window?.close()
         video?.removeFromSuperview()
         video = nil
         self.inline = nil
         togglePlayback = nil
+        fullscreenControls = nil
     }
 
     func show(_ requested: Mode, title: String) {
@@ -48,7 +66,7 @@ final class MacVideoPresentation: NSObject, NSWindowDelegate {
         let frame = requested == .fullscreen ? screen.frame :
             floatingFrame.flatMap { workArea.contains($0) ? $0 : nil } ?? initial
         let style: NSWindow.StyleMask = requested == .fullscreen ? .borderless : [.titled, .closable, .resizable]
-        let window = VideoPresentationWindow(contentRect: .zero, styleMask: style, backing: .buffered, defer: false)
+        let window = VideoPresentationWindow(contentRect: frame, styleMask: style, backing: .buffered, defer: false)
         window.setFrame(frame, display: false)
         window.title = title
         window.backgroundColor = .black
@@ -61,7 +79,7 @@ final class MacVideoPresentation: NSObject, NSWindowDelegate {
         window.minSize = NSSize(width: 260, height: 165)
         window.togglePlayback = { [weak self] in self?.togglePlayback?() }
 
-        let root = NSView()
+        let root = NSView(frame: NSRect(origin: .zero, size: window.contentRect(forFrameRect: frame).size))
         let surface = NSView()
         root.addSubview(surface)
         surface.translatesAutoresizingMaskIntoConstraints = false
@@ -76,10 +94,22 @@ final class MacVideoPresentation: NSObject, NSWindowDelegate {
             let exit = NSButton(title: "Exit Fullscreen", target: self, action: #selector(restoreVideo))
             exit.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(exit)
-            window.configureFullscreenExit(exit)
+            let controls = NSHostingView(rootView: fullscreenControls ?? AnyView(EmptyView()))
+            controls.sizingOptions = [.intrinsicContentSize]
+            controls.wantsLayer = true
+            controls.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.8).cgColor
+            controls.layer?.cornerRadius = 12
+            controls.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(controls)
+            controlsHost = controls
+            window.configureFullscreenControls([exit, controls])
+            window.setControlsAutoHide(playing && !scrubbing)
             NSLayoutConstraint.activate([
                 exit.topAnchor.constraint(equalTo: root.topAnchor, constant: 18),
-                exit.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -18)
+                exit.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -18),
+                controls.centerXAnchor.constraint(equalTo: root.centerXAnchor),
+                controls.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -24),
+                controls.widthAnchor.constraint(equalToConstant: min(960, max(1, frame.width - 48)))
             ])
         } else {
             let accessory = NSTitlebarAccessoryViewController()
@@ -92,25 +122,34 @@ final class MacVideoPresentation: NSObject, NSWindowDelegate {
         }
         self.window = window
         mode = requested
+        // Assigning the content view and its controls can change AppKit's preferred size.
+        // Set the display frame after installing them so the controls don't size the window.
+        if requested == .fullscreen { window.setFrame(frame, display: true) }
         mount(in: surface)
+        if requested == .fullscreen { fullscreenChanged?(true) }
         window.makeKeyAndOrderFront(nil)
     }
 
     func end() {
+        fullscreenChanged = nil
         window?.close()
         video?.removeFromSuperview()
         video = nil
         inline = nil
         togglePlayback = nil
+        fullscreenControls = nil
     }
 
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? VideoPresentationWindow, closing === window else { return }
+        let wasFullscreen = mode == .fullscreen
         if mode == .floating { floatingFrame = closing.frame }
-        closing.stopTrackingFullscreenExit()
+        closing.stopTrackingFullscreenControls()
+        controlsHost = nil
         mode = nil
         window = nil
         if let inline { mount(in: inline) }
+        if wasFullscreen { fullscreenChanged?(false) }
     }
 
     private func mount(in destination: NSView) {
@@ -132,37 +171,53 @@ final class MacVideoPresentation: NSObject, NSWindowDelegate {
 
 private final class VideoPresentationWindow: NSWindow {
     var togglePlayback: (() -> Void)?
-    private weak var fullscreenExit: NSButton?
-    private var hideExit: Task<Void, Never>?
+    private var fullscreenControls: [NSView] = []
+    private var hideControls: Task<Void, Never>?
+    private var autoHideControls = false
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
-    func configureFullscreenExit(_ button: NSButton) {
-        fullscreenExit = button
+    func configureFullscreenControls(_ views: [NSView]) {
+        fullscreenControls = views
         acceptsMouseMovedEvents = true
-        revealFullscreenExit()
+        revealFullscreenControls()
     }
 
-    func stopTrackingFullscreenExit() {
-        hideExit?.cancel()
-        hideExit = nil
-        fullscreenExit = nil
+    func setControlsAutoHide(_ autoHide: Bool) {
+        guard autoHideControls != autoHide else { return }
+        autoHideControls = autoHide
+        revealFullscreenControls()
     }
 
-    private func revealFullscreenExit() {
-        guard let button = fullscreenExit else { return }
-        button.isHidden = false
-        hideExit?.cancel()
-        hideExit = Task { [weak button] in
+    func stopTrackingFullscreenControls() {
+        hideControls?.cancel()
+        hideControls = nil
+        fullscreenControls = []
+    }
+
+    private func revealFullscreenControls() {
+        guard !fullscreenControls.isEmpty else { return }
+        fullscreenControls.forEach { $0.isHidden = false }
+        hideControls?.cancel()
+        guard autoHideControls else { return }
+        hideControls = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            button?.isHidden = true
+            guard let self else { return }
+            let mouse = mouseLocationOutsideOfEventStream
+            if fullscreenControls.contains(where: { $0.bounds.contains($0.convert(mouse, from: nil)) }) {
+                revealFullscreenControls()
+            } else {
+                fullscreenControls.forEach { $0.isHidden = true }
+            }
         }
     }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .mouseMoved || event.type == .leftMouseDragged ||
-            event.type == .rightMouseDragged || event.type == .otherMouseDragged {
-            revealFullscreenExit()
+        switch event.type {
+        case .mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDragged,
+             .otherMouseDragged, .scrollWheel, .keyDown:
+            revealFullscreenControls()
+        default: break
         }
         super.sendEvent(event)
     }
@@ -182,6 +237,10 @@ struct MacVideoSurface<Drawable: NSView>: NSViewRepresentable {
     let make: () -> Drawable
     let release: (Drawable) -> Void
     let togglePlayback: () -> Void
+    let fullscreenChanged: (Bool) -> Void
+    let fullscreenControls: AnyView
+    let playing: Bool
+    let scrubbing: Bool
 
     final class Coordinator {
         let presentation: MacVideoPresentation
@@ -200,11 +259,14 @@ struct MacVideoSurface<Drawable: NSView>: NSViewRepresentable {
         let host = NSView()
         let drawable = make()
         context.coordinator.drawable = drawable
-        presentation.attach(drawable, to: host, togglePlayback: togglePlayback)
+        presentation.attach(drawable, to: host, togglePlayback: togglePlayback, fullscreenChanged: fullscreenChanged)
+        presentation.updateControls(fullscreenControls, playing: playing, scrubbing: scrubbing)
         return host
     }
 
-    func updateNSView(_ host: NSView, context: Context) {}
+    func updateNSView(_ host: NSView, context: Context) {
+        presentation.updateControls(fullscreenControls, playing: playing, scrubbing: scrubbing)
+    }
 
     static func dismantleNSView(_ host: NSView, coordinator: Coordinator) {
         coordinator.presentation.detach(from: host)

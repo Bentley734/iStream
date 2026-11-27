@@ -1,4 +1,4 @@
-iStream 0.2.4 development preview
+iStream 0.2.5 development preview
 
 A native Streamer replacement built with iPlex components.
 Targets macOS 14+, iOS/iPadOS 17+, and tvOS 17+.
@@ -28,6 +28,8 @@ What's included:
   and accessibility preferences. Animation pauses when inactive.
 - Audio-language filter and optional inclusion of unknown audio language.
   The player includes audio-track and embedded-subtitle selectors.
+- The Mac full-screen player shares the regular transport controls and fills
+  the screen by default. Fit Video restores the full picture.
 - Clicking a sidebar row or blank sidebar space closes the current
   title details. Clicking the active row keeps you in that section.
 - Download compatible direct video files from the stream list. Downloads
