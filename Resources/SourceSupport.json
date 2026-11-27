@@ -1,0 +1,253 @@
+{
+  "reviewedOn": "2026-11-27",
+  "directory": "https://fmhy.net/video",
+  "nativeWebsiteAdapters": [
+    "7Movies",
+    "Rive",
+    "NOVA",
+    "Cineruv",
+    "Cinejoy via Cineruv",
+    "Moonflix",
+    "Vumeto"
+  ],
+  "checks": "Movie and series stream resolution plus at least one accessible HLS playlist per website; see website-tests.log. Variant availability varies.",
+  "plex": {
+    "fixtureValidated": true,
+    "liveAccountValidated": false
+  },
+  "reviewedSites": [
+    {
+      "name": "cinecat",
+      "homepage": "https://cinecat.eu",
+      "nativeAdapter": false,
+      "note": "API requires interactive CAP verification."
+    },
+    {
+      "name": "atlantic",
+      "homepage": "https://atlantic.bz",
+      "nativeAdapter": false,
+      "note": "Signed/encrypted playback flow not integrated."
+    },
+    {
+      "name": "shuttletv",
+      "homepage": "https://shuttletv.pk",
+      "nativeAdapter": false,
+      "note": "CineSrc challenge/bootstrap playback flow not integrated."
+    },
+    {
+      "name": "sweetfox",
+      "homepage": "https://sweetfox.st",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "vivarium",
+      "homepage": "https://vivarium.st",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "arrowtv",
+      "homepage": "https://arrowtv.net",
+      "nativeAdapter": false,
+      "note": "Tested player sources denied or returned empty responses on independent media requests."
+    },
+    {
+      "name": "movy",
+      "homepage": "https://www.movy.sx",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "reelix",
+      "homepage": "https://reelix.ac",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "flixer",
+      "homepage": "https://flixer.gd",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "hexa",
+      "homepage": "https://hexa.su",
+      "nativeAdapter": false,
+      "note": "Playback includes a browser verification flow."
+    },
+    {
+      "name": "dulo",
+      "homepage": "https://dulo.mov",
+      "nativeAdapter": false,
+      "note": "API requires interactive CAP verification."
+    },
+    {
+      "name": "vumeto",
+      "homepage": "https://vumeto.live",
+      "nativeAdapter": true,
+      "note": "Vumeto supplies native HLS and MP4 links for movies and episodes."
+    },
+    {
+      "name": "bingebang",
+      "homepage": "https://bingebang.sx",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "chillflix",
+      "homepage": "https://chillflix.lol",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "lightflix",
+      "homepage": "https://lightflix.app",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "bingr",
+      "homepage": "https://bingr.st",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "sleepy",
+      "homepage": "https://sleepy.lat",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "reeflix",
+      "homepage": "https://reeflix.st",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "movienight",
+      "homepage": "https://movienig.ht",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "koddo",
+      "homepage": "https://koddo.to",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "moviebite",
+      "homepage": "https://moviebite.org",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "svstream",
+      "homepage": "https://svstream.cc",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "moonflix",
+      "homepage": "https://moonflix.website",
+      "nativeAdapter": true,
+      "note": "Native adapter implemented and tested."
+    },
+    {
+      "name": "zenox",
+      "homepage": "https://zenox.lol",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "watched",
+      "homepage": "https://watched.cx",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "rivo",
+      "homepage": "https://rivo.st",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "stellar",
+      "homepage": "https://stellar.rip",
+      "nativeAdapter": false,
+      "note": "Browser verification and protected playback flow not integrated."
+    },
+    {
+      "name": "taroflix",
+      "homepage": "https://taroflix.net",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "vidplay",
+      "homepage": "https://vidplay.to",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "mapple",
+      "homepage": "https://mapple.fun",
+      "nativeAdapter": false,
+      "note": "Media-session and browser verification flow not integrated."
+    },
+    {
+      "name": "novahd",
+      "homepage": "https://novahd.cc",
+      "nativeAdapter": true,
+      "note": "Native adapter implemented and tested."
+    },
+    {
+      "name": "netplay",
+      "homepage": "https://netplayz.icu",
+      "nativeAdapter": false,
+      "note": "Browser challenge returned."
+    },
+    {
+      "name": "cineruv",
+      "homepage": "https://cineruv.website",
+      "nativeAdapter": true,
+      "note": "Native adapter implemented and tested."
+    },
+    {
+      "name": "hivex",
+      "homepage": "https://hivex.stream",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "cinebros",
+      "homepage": "https://cinebros.net",
+      "nativeAdapter": false,
+      "note": "Reviewed public client; no verified native adapter implemented in this build."
+    },
+    {
+      "name": "cinejoy",
+      "homepage": "https://cinejoy.pk",
+      "nativeAdapter": false,
+      "note": "Native playback uses the Cinejoy feed exposed by Cineruv. The standalone website uses a binary player protocol."
+    },
+    {
+      "name": "popcorn",
+      "homepage": "https://popcornmovies.st",
+      "nativeAdapter": false,
+      "note": "Browser challenge returned."
+    }
+  ],
+  "browserSources": [
+    "Cinejoy",
+    "Cinecat",
+    "Atlantic",
+    "ShuttleTV",
+    "FlyStream",
+    "CineLite",
+    "ArrowTV",
+    "Movy",
+    "BingeBang"
+  ]
+}

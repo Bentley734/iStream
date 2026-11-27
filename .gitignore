@@ -1,0 +1,14 @@
+build/
+dist/
+Dependencies/
+research/
+.DS_Store
+iStream.xcodeproj/
+*.log
+Tests/provider-smoke
+Tests/website-smoke
+Tests/preferences-smoke
+Tests/plex-smoke
+Tests/aggregation-smoke
+*.xcuserstate
+xcuserdata/

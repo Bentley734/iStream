@@ -1,0 +1,29 @@
+iStream development preview 0.2.2
+
+Reused from iPlex (Bentley734/iPlex), commit:
+eae7ac11f4b1eaed47ab7d0b0324d04e8207fc08
+
+Sources/NativeVideoPlayer.swift: native VLCKit player reused; startup-failure detection adapted.
+Sources/MacVideoPresentation.swift: native fullscreen/floating surface reused.
+Sources/InterfaceMotion.swift: page transitions and hover effects reused.
+Sources/AnimatedGradient.swift: renderer, palette and gradient settings reused.
+Sources/GlassAppearance.swift: color controls and glass surface extracted.
+Sources/iStreamApp.swift: sidebar and poster-grid layout adapted from iPlex.
+Core/PlexKeychain.swift: iPlex credential store reused with an iStream service.
+Core/PlexClient.swift: asynchronous client adapted from the iPlex protocol flow.
+fetch-video-dependencies.sh: adapted pinned dependency fetcher.
+
+The catalog, website adapters, add-on client, library store, app shell, and
+provider tests are new iStream code. iPlex's working tree was not modified.
+
+Website API formats were inspected from the public first-party clients at:
+https://7movies.ws (including its embed.vidrift.net player)
+https://www.rivestream.app (including scrapper.rivestream.app)
+https://v3-cinemeta.strem.io/manifest.json
+https://novahd.cc
+https://cineruv.website (including the Cinejoy feed at api.movenerds.space)
+https://moonflix.website (including player.moonflix.website)
+https://developer.plex.tv/pms/
+https://github.com/Stremio/stremio-addon-sdk
+FMHY directory: https://fmhy.net/video
+Inspected November 27, 2026. Endpoints may change independently of the app.
