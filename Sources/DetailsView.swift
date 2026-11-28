@@ -369,6 +369,9 @@ struct PlaybackView: View {
     @State private var attempt = UUID()
     @State private var rankedIndex = 0
     @State private var resumeOverride: Double?
+    #if os(tvOS)
+    @State private var vlcAttempt: UUID?
+    #endif
     #if os(macOS)
     @State private var presentation = MacVideoPresentation()
     #endif
@@ -445,17 +448,35 @@ struct PlaybackView: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var player: some View {
+    @ViewBuilder private var player: some View {
         let source = currentStream
         let activeAttempt = attempt
-        return NativeVideoPlayer(url: source.url,
-                          startAt: resumeOverride ?? library.record(playback.media, episode: playback.episode)
-                              .flatMap { $0.completed ? nil : $0.seconds } ?? 0,
-                          subtitleMode: .automatic,
-                          progress: { seconds, completed in
-                              guard attempt == activeAttempt, !failed else { return }
-                              library.update(playback.media, episode: playback.episode, seconds: seconds, completed: completed)
-                          }, fallback: nil, onFailure: { position in handleFailure(position: position, for: activeAttempt) },
+        let start = resumeOverride ?? library.record(playback.media, episode: playback.episode)
+            .flatMap { $0.completed ? nil : $0.seconds } ?? 0
+        let progress: (Double, Bool) -> Void = { seconds, completed in
+            guard attempt == activeAttempt, !failed else { return }
+            library.update(playback.media, episode: playback.episode, seconds: seconds, completed: completed)
+        }
+        #if os(tvOS)
+        if vlcAttempt != activeAttempt, AppleTVPlayer.supports(source) {
+            AppleTVPlayer(source: source, title: playback.media.title, startAt: start, audioLanguage: audioLanguage,
+                          progress: progress, fallback: { position in
+                              guard activeAttempt == attempt, !failed else { return }
+                              if let position, position >= 5 { resumeOverride = position }
+                              vlcAttempt = activeAttempt
+                          })
+        } else {
+            vlcPlayer(source, startAt: start, progress: progress, attempt: activeAttempt)
+        }
+        #else
+        vlcPlayer(source, startAt: start, progress: progress, attempt: activeAttempt)
+        #endif
+    }
+
+    private func vlcPlayer(_ source: Stream, startAt: Double, progress: @escaping (Double, Bool) -> Void,
+                           attempt: UUID) -> some View {
+        NativeVideoPlayer(url: source.url, startAt: startAt, subtitleMode: .automatic, progress: progress, fallback: nil,
+                          onFailure: { position in handleFailure(position: position, for: attempt) },
                           preferredAudioLanguage: audioLanguage, httpReferer: source.referer,
                           playbackTitle: playback.media.title, sourceAudioLanguages: source.audioLanguages)
         #if os(macOS)

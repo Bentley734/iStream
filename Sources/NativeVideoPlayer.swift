@@ -24,21 +24,20 @@ struct NativeVideoPlayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @FocusState private var tvFocus: TVFocus?
-    @State private var controlsDeadline: ContinuousClock.Instant?
+    @State private var tvControlsVisible = false
     @State private var trackMenu: TVTrackMenu?
+    @State private var lastTrackMenu: TVTrackMenu?
 
-    private enum TVFocus { case reveal, play, close }
+    private enum TVFocus: Hashable { case reveal, play, close, audio, subtitles, track(Int32), done }
 
     private struct PlaybackRevealStyle: ButtonStyle {
         func makeBody(configuration: Configuration) -> some View { configuration.label }
     }
 
-    private enum TVTrackMenu: String, Identifiable {
+    private enum TVTrackMenu: String {
         case audio = "Audio", subtitles = "Subtitles"
-        var id: Self { self }
+        var control: TVFocus { self == .audio ? .audio : .subtitles }
     }
-
-    private var tvControlsVisible: Bool { controlsDeadline != nil }
     #endif
 
     #if os(macOS)
@@ -46,7 +45,8 @@ struct NativeVideoPlayer: View {
     @State private var isFullscreen = false
     @State private var fullscreenFill = true
     #endif
-    @State private var player = VLCMediaPlayer(options: ["--quiet", "--no-interact"])
+    @StateObject private var session = PlaybackSession()
+    private var player: VLCMediaPlayer { session.player }
     @State private var current = 0.0
     @State private var duration = 0.0
     @State private var seekable = false
@@ -75,7 +75,7 @@ struct NativeVideoPlayer: View {
         playerLayout
             .task(id: url) { await play() }
             .onDisappear {
-                if ready { progress(current, ended) }
+                if ready { progress(session.position, ended) }
                 player.stop()
                 player.media = nil
             }
@@ -106,10 +106,17 @@ struct NativeVideoPlayer: View {
 
             if !ready { ProgressView("Opening video…").frame(maxHeight: .infinity) }
 
-            if tvControlsVisible {
+            if let trackMenu {
+                tvTracks(trackMenu)
+                    .padding(.trailing, 32)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            } else if tvControlsVisible {
                 tvControls
                     .padding(20)
                     .transition(.opacity)
+                    .task {
+                        tvFocus = lastTrackMenu?.control ?? (ready ? .play : .close)
+                    }
             } else {
                 Button(action: showTVControls) {
                     Color.clear
@@ -129,25 +136,26 @@ struct NativeVideoPlayer: View {
             TVPlaybackRemoteActivity(onActivity: showTVControls)
         }
         .defaultFocus($tvFocus, tvControlsVisible ? (ready ? .play : .close) : .reveal)
-        .task(id: tvControlsVisible) {
-            tvFocus = tvControlsVisible ? (ready ? .play : .close) : .reveal
-        }
-        .task(id: controlsDeadline) {
-            guard let controlsDeadline, trackMenu == nil, !voiceOverEnabled else { return }
-            try? await ContinuousClock().sleep(until: controlsDeadline)
-            guard !Task.isCancelled else { return }
-            hideTVControls()
+        .task(id: tvControlsVisible && trackMenu == nil && !voiceOverEnabled) {
+            guard tvControlsVisible, trackMenu == nil, !voiceOverEnabled else { return }
+            while !Task.isCancelled {
+                let deadline = session.lastRemoteActivity.advanced(by: .seconds(5))
+                if deadline <= .now {
+                    hideTVControls()
+                    return
+                }
+                do { try await ContinuousClock().sleep(until: deadline) }
+                catch { return }
+            }
         }
         .onPlayPauseCommand {
             toggle()
             showTVControls()
         }
         .onExitCommand {
-            if tvControlsVisible { hideTVControls() }
+            if trackMenu != nil { closeTVTrackMenu() }
+            else if tvControlsVisible { hideTVControls() }
             else { dismiss() }
-        }
-        .sheet(item: $trackMenu, onDismiss: showTVControls) { menu in
-            tvTracks(menu)
         }
     }
 
@@ -168,20 +176,22 @@ struct NativeVideoPlayer: View {
                 Text(time(duration)).monospacedDigit()
             }
             HStack(spacing: 14) {
-                TVActionButton(title: "Back 10s", icon: "gobackward.10") { seek(current - 10) }
+                TVActionButton(title: "Back 10s", icon: "gobackward.10") { seek(session.position - 10) }
                     .disabled(!seekable)
                 TVActionButton(title: playing ? "Pause" : "Play", icon: playing ? "pause.fill" : "play.fill",
                                action: toggle)
                     .focused($tvFocus, equals: .play)
                     .disabled(!ready)
-                TVActionButton(title: "Forward 10s", icon: "goforward.10") { seek(current + 10) }
+                TVActionButton(title: "Forward 10s", icon: "goforward.10") { seek(session.position + 10) }
                     .disabled(!seekable)
                 Spacer(minLength: 12)
                 if audioTracks.count > 1 {
-                    TVActionButton(title: "Audio", icon: "waveform") { trackMenu = .audio }
+                    TVActionButton(title: "Audio", icon: "waveform") { showTVTrackMenu(.audio) }
+                        .focused($tvFocus, equals: .audio)
                 }
                 if !subtitles.isEmpty {
-                    TVActionButton(title: "Subtitles", icon: "captions.bubble") { trackMenu = .subtitles }
+                    TVActionButton(title: "Subtitles", icon: "captions.bubble") { showTVTrackMenu(.subtitles) }
+                        .focused($tvFocus, equals: .subtitles)
                 }
                 TVActionButton(title: fillsViewport ? "Fit Video" : "Fill Screen",
                                icon: fillsViewport ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
@@ -206,35 +216,55 @@ struct NativeVideoPlayer: View {
                         TVRailButton(title: track.name, icon: menu == .audio ? "waveform" : "captions.bubble",
                                      selected: selected == track.id) {
                             if menu == .audio { selectAudioManually(track.id) }
-                            else {
-                                subtitleChosenManually = true
-                                player.currentVideoSubTitleIndex = track.id
-                                selectedSubtitle = track.id
-                            }
+                            else { selectSubtitleManually(track.id) }
                         }
+                        .focused($tvFocus, equals: .track(track.id))
+                        .accessibilityIdentifier("tv.playback.track.\(track.id)")
                     }
                 }
                 .padding(8)
             }
             .frame(height: min(CGFloat(tracks.count * 70 + 16), 450))
             .focusSection()
-            TVActionButton(title: "Done", icon: "checkmark") { trackMenu = nil }
+            TVActionButton(title: "Done", icon: "checkmark", action: closeTVTrackMenu)
+                .focused($tvFocus, equals: .done)
         }
         .frame(width: 650)
         .padding(30)
-        .onExitCommand { trackMenu = nil }
+        .foregroundStyle(.white)
+        .background(Color(white: 0.085), in: .rect(cornerRadius: 24))
+        .task(id: menu) {
+            tvFocus = tracks.contains { $0.id == selected } ? .track(selected) : .done
+        }
+    }
+
+    private func showTVTrackMenu(_ menu: TVTrackMenu) {
+        updateAudio()
+        updateSubtitles()
+        trackMenu = menu
+    }
+
+    private func closeTVTrackMenu() {
+        guard let menu = trackMenu else { return }
+        session.lastRemoteActivity = .now
+        current = session.position.rounded(.down)
+        lastTrackMenu = menu
+        trackMenu = nil
     }
 
     private func showTVControls() {
-        guard trackMenu == nil else { return }
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        if tvControlsVisible { controlsDeadline = deadline }
-        else { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { controlsDeadline = deadline } }
+        session.lastRemoteActivity = .now
+        guard trackMenu == nil, !tvControlsVisible else { return }
+        current = session.position.rounded(.down)
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { tvControlsVisible = true }
+        tvFocus = ready ? .play : .close
     }
 
     private func hideTVControls() {
         guard trackMenu == nil else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { controlsDeadline = nil }
+        lastTrackMenu = nil
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { tvControlsVisible = false }
+        tvFocus = .reveal
     }
     #endif
 
@@ -278,7 +308,7 @@ struct NativeVideoPlayer: View {
                 if !subtitles.isEmpty {
                     Picker("Subtitles", selection: Binding(
                         get: { selectedSubtitle },
-                        set: { subtitleChosenManually = true; player.currentVideoSubTitleIndex = $0; selectedSubtitle = $0 }
+                        set: selectSubtitleManually
                     )) {
                         Text("Off").tag(Int32(-1))
                         ForEach(subtitles) { Text($0.name).tag($0.id) }
@@ -333,43 +363,73 @@ struct NativeVideoPlayer: View {
         player.play()
         let start = ContinuousClock.now
         var lastReport = start
+        var lastReportedPosition = startAt
+        #if os(tvOS)
+        var nextTrackRefresh = start
+        #endif
         var awaitingSeek = startAt >= 5
         var startedVideo = false
         while !Task.isCancelled {
             let elapsed = Double(player.time.value?.intValue ?? 0) / 1_000
-            playing = player.isPlaying
-            if playing || (elapsed > 0 && player.hasVideoOut) { ready = true }
-            if player.hasVideoOut && (playing || elapsed > 0) { startedVideo = true }
-            switch player.state {
-            case .playing, .paused: ready = true
+            let active = player.isPlaying
+            let video = player.hasVideoOut
+            let state = player.state
+            if playing != active { playing = active }
+            if !ready && (active || (elapsed > 0 && video) || state == .playing || state == .paused) { ready = true }
+            if video && (active || elapsed > 0) { startedVideo = true }
+            switch state {
             case .ended:
-                if !startedVideo && current < 1 {
+                if !startedVideo && session.position < 1 {
                     reportFailure(resume: nil)
                     return
                 }
-                if !ended { progress(current, true) }
-                ended = true
+                if !ended {
+                    progress(session.position, true)
+                    ended = true
+                }
             case .error:
-                reportFailure(resume: startedVideo && !awaitingSeek ? max(current, elapsed) : nil)
+                reportFailure(resume: startedVideo && !awaitingSeek ? max(session.position, elapsed) : nil)
                 return
             case .stopped where !ended && ContinuousClock.now - start > .seconds(2):
                 // VLC can settle in Stopped without reporting Error for an unavailable input.
-                reportFailure(resume: startedVideo && !awaitingSeek ? max(current, elapsed) : nil)
+                reportFailure(resume: startedVideo && !awaitingSeek ? max(session.position, elapsed) : nil)
                 return
             default: break
             }
-            if elapsed > 0 || (!ended && ready) { current = max(0, elapsed) }
+            if elapsed > 0 || (!ended && ready) { session.position = max(0, elapsed) }
+            #if os(tvOS)
+            if tvControlsVisible, trackMenu == nil {
+                let seconds = session.position.rounded(.down)
+                if current != seconds { current = seconds }
+            }
+            #else
+            if current != session.position { current = session.position }
+            #endif
             let length = Double(player.media?.length.value?.intValue ?? 0) / 1_000
-            if length > 0 { duration = length }
-            seekable = player.isSeekable
-            if ready && !ended { updateAudio(); updateSubtitles() }
+            if length > 0 && duration != length { duration = length }
+            let canSeek = player.isSeekable
+            if seekable != canSeek { seekable = canSeek }
+            if ready && !ended {
+                #if os(tvOS)
+                if ContinuousClock.now >= nextTrackRefresh {
+                    updateAudio()
+                    updateSubtitles()
+                    nextTrackRefresh = .now.advanced(by: .seconds(1))
+                }
+                #else
+                updateAudio()
+                updateSubtitles()
+                #endif
+            }
             if awaitingSeek, ready, seekable, duration > 0 {
                 awaitingSeek = false
                 if startAt < duration { seek(startAt) }
             }
-            if ready, !awaitingSeek, !ended, ContinuousClock.now - lastReport >= .seconds(5) {
-                lastReport = ContinuousClock.now
-                progress(current, false)
+            if ready, !awaitingSeek, !ended, session.position != lastReportedPosition,
+               ContinuousClock.now - lastReport >= .seconds(5) {
+                lastReport = .now
+                lastReportedPosition = session.position
+                progress(session.position, false)
             }
             if !startedVideo && ContinuousClock.now - start > .seconds(30) {
                 reportFailure(resume: nil)
@@ -382,7 +442,7 @@ struct NativeVideoPlayer: View {
 
     private func reportFailure(resume: Double?) {
         guard !Task.isCancelled else { return }
-        if let fallback { fallback(resume ?? current) }
+        if let fallback { fallback(resume ?? session.position) }
         else { onFailure?(resume) }
     }
 
@@ -393,6 +453,7 @@ struct NativeVideoPlayer: View {
             if ended {
                 player.media = makeMedia()
                 ended = false
+                session.position = 0
                 current = 0
                 subtitleChosenManually = false
                 audioSelectionIsFinal = false
@@ -403,6 +464,9 @@ struct NativeVideoPlayer: View {
 
     private func makeMedia() -> VLCMedia {
         let media = VLCMedia(url: url)
+        #if os(tvOS)
+        if !url.isFileURL { media.addOption(":network-caching=2000") }
+        #endif
         if let httpReferer, ["https", "http"].contains(httpReferer.scheme) {
             media.addOption(":http-referrer=" + httpReferer.absoluteString)
         }
@@ -435,8 +499,14 @@ struct NativeVideoPlayer: View {
 
     private func selectAudioManually(_ track: Int32) {
         audioSelectionIsFinal = true
-        player.currentAudioTrackIndex = track
+        if player.currentAudioTrackIndex != track { player.currentAudioTrackIndex = track }
         selectedAudio = player.currentAudioTrackIndex
+    }
+
+    private func selectSubtitleManually(_ track: Int32) {
+        subtitleChosenManually = true
+        if player.currentVideoSubTitleIndex != track { player.currentVideoSubTitleIndex = track }
+        selectedSubtitle = track
     }
 
     private func updateSubtitles() {
@@ -450,13 +520,15 @@ struct NativeVideoPlayer: View {
             if player.currentVideoSubTitleIndex != desired { player.currentVideoSubTitleIndex = desired }
         }
         let track = player.currentVideoSubTitleIndex
-        selectedSubtitle = subtitles.contains { $0.id == track } ? track : -1
+        let selection = subtitles.contains { $0.id == track } ? track : -1
+        if selectedSubtitle != selection { selectedSubtitle = selection }
     }
 
     private func seek(_ seconds: Double) {
         guard seekable else { return }
-        current = min(max(0, seconds), max(duration, 0))
-        player.time = VLCTime(int: Int32(clamping: Int(current * 1_000)))
+        session.position = min(max(0, seconds), max(duration, 0))
+        current = session.position
+        player.time = VLCTime(int: Int32(clamping: Int(session.position * 1_000)))
     }
 
     private func time(_ seconds: Double) -> String {
@@ -464,6 +536,16 @@ struct NativeVideoPlayer: View {
         if total >= 3_600 { return String(format: "%d:%02d:%02d", total / 3_600, (total / 60) % 60, total % 60) }
         return String(format: "%d:%02d", total / 60, total % 60)
     }
+}
+
+@MainActor
+private final class PlaybackSession: ObservableObject {
+    let player = VLCMediaPlayer(options: ["--quiet", "--no-interact"])
+    var position = 0.0
+
+    #if os(tvOS)
+    var lastRemoteActivity = ContinuousClock.now
+    #endif
 }
 
 /// Give VLC the viewport's aspect ratio as a crop. Its automatic scaling then fills the view
