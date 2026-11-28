@@ -13,7 +13,7 @@ struct NativeVideoPlayer: View {
     let subtitleMode: VideoSubtitleMode
     let progress: (Double, Bool) -> Void
     let fallback: ((Double) -> Void)?
-    var onFailure: (() -> Void)? = nil
+    var onFailure: ((Double?) -> Void)? = nil
     var preferredAudioLanguage: AudioLanguage = .all
     var httpReferer: URL? = nil
     var playbackTitle: String? = nil
@@ -329,26 +329,36 @@ struct NativeVideoPlayer: View {
     }
 
     private func play() async {
+        if url.isFileURL && !FileManager.default.isReadableFile(atPath: url.path) {
+            reportFailure(resume: nil)
+            return
+        }
         player.media = makeMedia()
         player.play()
         let start = ContinuousClock.now
         var lastReport = start
         var awaitingSeek = startAt >= 5
+        var startedVideo = false
         while !Task.isCancelled {
             let elapsed = Double(player.time.value?.intValue ?? 0) / 1_000
             playing = player.isPlaying
             if playing || (elapsed > 0 && player.hasVideoOut) { ready = true }
+            if player.hasVideoOut && (playing || elapsed > 0) { startedVideo = true }
             switch player.state {
             case .playing, .paused: ready = true
             case .ended:
-                if current < 1 && duration <= 0 {
-                    if let fallback { fallback(current) } else { onFailure?() }
+                if !startedVideo && current < 1 {
+                    reportFailure(resume: nil)
                     return
                 }
                 if !ended { progress(current, true) }
                 ended = true
             case .error:
-                if let fallback { fallback(current) } else { onFailure?() }
+                reportFailure(resume: startedVideo && !awaitingSeek ? max(current, elapsed) : nil)
+                return
+            case .stopped where !ended && ContinuousClock.now - start > .seconds(2):
+                // VLC can settle in Stopped without reporting Error for an unavailable input.
+                reportFailure(resume: startedVideo && !awaitingSeek ? max(current, elapsed) : nil)
                 return
             default: break
             }
@@ -365,13 +375,19 @@ struct NativeVideoPlayer: View {
                 lastReport = ContinuousClock.now
                 progress(current, false)
             }
-            if (!ready || (!player.hasVideoOut && elapsed < 1)) && ContinuousClock.now - start > .seconds(30) {
-                if let fallback { fallback(current) } else { onFailure?() }
+            if !startedVideo && ContinuousClock.now - start > .seconds(30) {
+                reportFailure(resume: nil)
                 return
             }
             do { try await Task.sleep(for: .milliseconds(250)) }
             catch { return }
         }
+    }
+
+    private func reportFailure(resume: Double?) {
+        guard !Task.isCancelled else { return }
+        if let fallback { fallback(resume ?? current) }
+        else { onFailure?(resume) }
     }
 
     private func toggle() {

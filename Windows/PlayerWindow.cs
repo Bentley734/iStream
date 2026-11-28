@@ -24,7 +24,8 @@ namespace IStream.Windows
         readonly Timer poll = new Timer { Interval = 250 };
         IntPtr instance, player;
         long position, duration;
-        bool scrubbing, ready, ended, resuming, audioChosen, filling;
+        bool scrubbing, ready, startedVideo, ended, resuming, audioChosen, filling;
+        internal bool Failed { get; private set; }
         DateTime deadline, reportAt;
 
         internal PlayerWindow(PlaybackSource source, string title, string language, double resume, Action<double, bool> commit)
@@ -120,9 +121,10 @@ namespace IStream.Windows
         {
             int state = vlc.State(player);
             ready = ready || state == 3 || state == 4;
-            if (state == 7 || (!ready && DateTime.UtcNow >= deadline)) { Fail(); return; }
             long now = vlc.Time(player);
             if (now >= 0) position = now;
+            startedVideo = startedVideo || vlc.HasVideoOutput(player) != 0 && (state == 3 || now > 0);
+            if (state == 7 || (!startedVideo && (state == 6 || DateTime.UtcNow >= deadline))) { Fail(); return; }
             duration = Math.Max(0L, vlc.Length(player));
             timeline.Enabled = duration > 0 && vlc.Seekable(player) != 0;
             if (!resuming && ready && timeline.Enabled)
@@ -130,7 +132,7 @@ namespace IStream.Windows
                 resuming = true;
                 if (resume >= 5 && resume * 1000 < duration) Seek((long)(resume * 1000));
             }
-            if (ready && state != 6)
+            if (startedVideo && state != 6)
             {
                 UpdateTracks();
                 if (DateTime.UtcNow >= reportAt)
@@ -181,9 +183,8 @@ namespace IStream.Windows
 
         void Fail()
         {
+            Failed = true;
             poll.Stop();
-            MessageBox.Show(this, "This stream could not be played. Try another source.", "iStream",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
             Close();
         }
 
@@ -240,7 +241,7 @@ namespace IStream.Windows
 
         protected override void OnFormClosed(FormClosedEventArgs args)
         {
-            if (ready && !ended && (resuming || resume < 5)) commit(position / 1000.0, false);
+            if (startedVideo && !ended && (resuming || resume < 5)) commit(position / 1000.0, false);
             base.OnFormClosed(args);
         }
 

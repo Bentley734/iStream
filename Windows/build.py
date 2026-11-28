@@ -108,6 +108,7 @@ def main():
             command.insert(0, os.environ.get("DOTNET_HOST_PATH", "dotnet"))
         flags = ["/nologo", "/target:winexe", "/platform:anycpu", "/langversion:7.3", "/optimize+",
                  "/codepage:65001", "/nostdlib+", "/out:" + str(app), "/win32icon:" + str(ico)]
+        flags.append("/resource:" + str(ROOT / "Resources" / "AnimeSources.json") + ",IStream.AnimeSources.json")
         for reference in ("mscorlib", "System", "System.Core", "System.Drawing", "System.Windows.Forms", "System.Web",
                           "System.Web.Extensions", "System.Net.Http", "System.Security"):
             flags.append("/reference:" + str(args.references / (reference + ".dll")))

@@ -11,10 +11,11 @@ namespace IStream.Windows
 {
     internal sealed class MainWindow : Form
     {
-        enum Screen { Movies, Television, Watchlist, History, Downloads, Details }
+        enum Screen { Movies, Television, Anime, Watchlist, History, Downloads, Details }
         readonly LocalLibrary library;
         readonly Network network;
         readonly Catalog catalog;
+        readonly AnimeCatalog anime;
         readonly PlexClient plex;
         readonly StreamSources sources;
         readonly Panel body = new Panel { Dock = DockStyle.Fill };
@@ -40,14 +41,14 @@ namespace IStream.Windows
         ComboBox episodes;
         Label streamStatus;
         Button streamPlay, streamDownload;
-        int offset;
+        int offset, animePage;
         string previousSearch = "";
         Button more;
 
         internal MainWindow(LocalLibrary library, Network network)
         {
             this.library = library; this.network = network;
-            catalog = new Catalog(network); plex = new PlexClient(network, library); sources = new StreamSources(network);
+            catalog = new Catalog(network); anime = new AnimeCatalog(network); plex = new PlexClient(network, library); sources = new StreamSources(network);
             Text = "iStream";
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Font = Theme.Body;
@@ -69,6 +70,7 @@ namespace IStream.Windows
             rail.Controls.Add(brand);
             AddNavigation(rail, Screen.Movies, "Movies");
             AddNavigation(rail, Screen.Television, "TV Shows");
+            AddNavigation(rail, Screen.Anime, "Anime");
             AddNavigation(rail, Screen.Watchlist, "Watchlist");
             AddNavigation(rail, Screen.History, "Continue Watching");
             AddNavigation(rail, Screen.Downloads, "Downloads");
@@ -128,7 +130,7 @@ namespace IStream.Windows
 
         void QueueBrowse(bool wait)
         {
-            if (screen != Screen.Movies && screen != Screen.Television) return;
+            if (screen != Screen.Movies && screen != Screen.Television && screen != Screen.Anime) return;
             work.Cancel();
             if (wait) debounce.Start();
             else { debounce.Stop(); _ = LoadBrowse(); }
@@ -149,13 +151,16 @@ namespace IStream.Windows
             {
                 ClearToolbar();
                 search.Text = restoredSearch;
-                if (screen == Screen.Movies || screen == Screen.Television)
+                if (screen == Screen.Movies || screen == Screen.Television || screen == Screen.Anime)
                 {
-                    heading.Text = screen == Screen.Movies ? "Movies" : "TV Shows";
+                    heading.Text = navigation[screen].Text;
                     toolbar.Controls.Add(Theme.Text("Search", Theme.Body));
                     toolbar.Controls.Add(search);
-                    toolbar.Controls.Add(origin);
-                    toolbar.Controls.Add(category);
+                    if (screen != Screen.Anime)
+                    {
+                        toolbar.Controls.Add(origin);
+                        toolbar.Controls.Add(category);
+                    }
                     _ = LoadBrowse();
                 }
                 else
@@ -207,10 +212,11 @@ namespace IStream.Windows
 
         async Task LoadBrowse()
         {
-            if (screen != Screen.Movies && screen != Screen.Television) return;
+            if (screen != Screen.Movies && screen != Screen.Television && screen != Screen.Anime) return;
             var token = NewWork();
             string type = screen == Screen.Movies ? "movie" : "series";
-            bool plexCatalog = origin.SelectedIndex == 1;
+            bool animeCatalog = screen == Screen.Anime;
+            bool plexCatalog = !animeCatalog && origin.SelectedIndex == 1;
             string query = search.Text.Trim();
             category.Visible = type == "movie" && !plexCatalog && library.Values.ShowCategories && query.Length == 0;
             string categoryName = category.Visible ? library.Values.MovieCategory : "All Movies";
@@ -219,13 +225,21 @@ namespace IStream.Windows
             status.Text = "Loading titles…";
             try
             {
-                var items = plexCatalog ? await plex.Browse(type, query, 0, token)
-                    : await catalog.Browse(type, query, categoryName, token);
+                Title[] items;
+                bool hasMore;
+                animePage = 1;
+                if (animeCatalog) (items, hasMore) = await anime.Browse(query, 1, token);
+                else
+                {
+                    items = plexCatalog ? await plex.Browse(type, query, 0, token)
+                        : await catalog.Browse(type, query, categoryName, token);
+                    hasMore = plexCatalog && items.Length == 100;
+                }
                 if (token.IsCancellationRequested) return;
                 offset = items.Length;
                 AddCards(content, items, token);
                 status.Text = items.Length == 0 ? "No matching titles." : "";
-                if (plexCatalog && items.Length == 100)
+                if (hasMore)
                 {
                     more = Theme.Button("Load More", () => _ = LoadMore(content, type, query, token));
                     content.Controls.Add(more);
@@ -241,12 +255,21 @@ namespace IStream.Windows
             button.Enabled = false;
             try
             {
-                var items = await plex.Browse(type, query, offset, token);
+                bool animeCatalog = screen == Screen.Anime;
+                Title[] items;
+                bool hasMore;
+                if (animeCatalog) (items, hasMore) = await anime.Browse(query, animePage + 1, token);
+                else
+                {
+                    items = await plex.Browse(type, query, offset, token);
+                    hasMore = items.Length == 100;
+                }
                 if (token.IsCancellationRequested) return;
                 content.Controls.Remove(button);
                 offset += items.Length;
+                if (animeCatalog) animePage++;
                 AddCards(content, items, token);
-                if (items.Length == 100) content.Controls.Add(button);
+                if (hasMore) content.Controls.Add(button);
                 else { more = null; button.Dispose(); }
             }
             catch (Exception ex) { if (!token.IsCancellationRequested) status.Text = BrowsingError(ex); }
@@ -341,7 +364,7 @@ namespace IStream.Windows
             try
             {
                 Title resolved;
-                try { resolved = item.PlexServer == null ? await catalog.Details(item, token) : await plex.Details(item, token); }
+                try { resolved = item.Anime ? await anime.Details(item, token) : item.PlexServer == null ? await catalog.Details(item, token) : await plex.Details(item, token); }
                 catch (Exception) when (!token.IsCancellationRequested && item.Type == "movie") { resolved = item; }
                 if (token.IsCancellationRequested) return;
                 detail = resolved;
@@ -419,10 +442,33 @@ namespace IStream.Windows
             streamPlay = Theme.Button("Play", PlayFromList);
             streamDownload = Theme.Button("Download", () => _ = DownloadFromList());
             buttons.Controls.AddRange(new Control[] { streamPlay, streamDownload, Theme.Button("Refresh", () => _ = LoadStreams()) });
+            if (detail.Anime)
+            {
+                var browserButton = Theme.Button("Watch in Browser", () => ShowAnimeLinks(buttons));
+                browserButton.Enabled = AnimeCatalog.Enabled(library.Values).Any();
+                buttons.Controls.Add(browserButton);
+            }
             list.Controls.Add(buttons, 0, 3);
             layout.Controls.Add(info, 0, 0);
             layout.Controls.Add(list, 1, 0);
             body.Controls.Add(layout);
+        }
+
+        void ShowAnimeLinks(Control anchor)
+        {
+            var menu = new ContextMenuStrip();
+            var title = detail;
+            foreach (var site in AnimeCatalog.Enabled(library.Values))
+            {
+                var url = site.Link(title);
+                menu.Items.Add(site.name + (site.query == null ? " · Website" : ""), null, (_, __) =>
+                {
+                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true }); }
+                    catch (Exception) { streamStatus.Text = "Couldn’t open your browser."; }
+                });
+            }
+            menu.Closed += (_, __) => menu.Dispose();
+            menu.Show(anchor, new Point(0, anchor.Height));
         }
 
         async Task LoadStreams()
@@ -438,8 +484,9 @@ namespace IStream.Windows
             if (item.Type == "series" && chosenEpisode == null) { streamStatus.Text = "No episodes are available."; return; }
             streamStatus.Text = "Checking sources…";
             var results = new Dictionary<Uri, PlaybackSource>();
-            var requests = sources.Requests(item, chosenEpisode, library.Values, token).ToList();
-            requests.Add(StreamSources.Optional(() => plex.Streams(item, chosenEpisode, token), token));
+            var requests = (item.Anime ? anime.Streams(item, chosenEpisode, library.Values, token) :
+                sources.Requests(item, chosenEpisode, library.Values, token)).ToList();
+            if (!item.Anime) requests.Add(StreamSources.Optional(() => plex.Streams(item, chosenEpisode, token), token));
             try
             {
                 while (requests.Count != 0)
@@ -462,10 +509,12 @@ namespace IStream.Windows
                     }
                 }
                 if (token.IsCancellationRequested) return;
-                streamStatus.Text = available.Items.Count == 0 ? "No available streams match your settings." : "";
+                streamStatus.Text = available.Items.Count != 0 ? "" : item.Anime
+                    ? "No in-app streams match your settings. Try Watch in Browser."
+                    : "No available streams match your settings.";
                 var key = chosenEpisode?.Id ?? item.Key;
                 if (library.Values.AutoPlayHighestQuality && !playing && !playedInDetails.Contains(key) && available.Items.Count != 0)
-                    Play(item, chosenEpisode, (PlaybackSource)available.Items[0]);
+                    PlaySources(item, chosenEpisode, available.Items.Cast<PlaybackSource>().ToArray(), automatic: true);
             }
             catch (Exception) { if (!token.IsCancellationRequested) streamStatus.Text = "Couldn’t finish checking sources."; }
         }
@@ -485,14 +534,29 @@ namespace IStream.Windows
 
         void Play(Title title, Episode chapter, PlaybackSource source)
         {
-            if (playing) return;
+            PlaySources(title, chapter, new[] { source }, automatic: false);
+        }
+
+        void PlaySources(Title title, Episode chapter, PlaybackSource[] sources, bool automatic)
+        {
+            if (playing || sources.Length == 0) return;
             playing = true;
             playedInDetails.Add(chapter?.Id ?? title.Key);
             try
             {
-                using (var player = new PlayerWindow(source, title.Name + (chapter == null ? "" : " · " + chapter),
-                    library.Values.Language, library.Position(title, chapter), (seconds, completed) => library.Record(title, chapter, seconds, completed)))
-                    player.ShowDialog(this);
+                foreach (var source in sources)
+                {
+                    using (var player = new PlayerWindow(source, title.Name + (chapter == null ? "" : " · " + chapter),
+                        library.Values.Language, library.Position(title, chapter), (seconds, completed) => library.Record(title, chapter, seconds, completed)))
+                    {
+                        player.ShowDialog(this);
+                        // Closing the player or reaching the end finishes the session.
+                        if (!player.Failed) return;
+                    }
+                    if (IsDisposed || lifetime.IsCancellationRequested) return;
+                }
+                MessageBox.Show(this, automatic ? "No eligible streams could be played. Return to the stream list to choose a source."
+                    : "This stream could not be played. Try another source.", "iStream", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {

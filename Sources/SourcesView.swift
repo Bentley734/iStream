@@ -19,13 +19,25 @@ struct SourcesView: View {
     @AppStorage("iStreamAudioLanguage") private var language = AudioLanguage.all
     @AppStorage("iStreamIncludeUnknownAudio") private var includeUnknown = false
     @State private var input = ""
+    @State private var showAnimeSources = false
     @State private var installing = false
     @State private var message: String?
+    private func animeSourceControls(_ sites: [AnimeSite]) -> some View {
+        ForEach(sites) { site in
+            Toggle(site.name + (site.adapter == nil ? " · Browser" : ""), isOn: Binding(
+                get: { !library.disabledAnimeSites.contains(site.id) },
+                set: { enabled in
+                    if enabled { library.disabledAnimeSites.remove(site.id) }
+                    else { library.disabledAnimeSites.insert(site.id) }
+                }))
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text("Sources").font(.largeTitle.bold())
-                Text("Choose where iStream finds your movies and TV shows.").foregroundStyle(.secondary)
+                Text("Choose where iStream finds your movies, TV shows, and anime.").foregroundStyle(.secondary)
                 GlassPanel(title: "Plex") {
                     if plex.linked {
                         Toggle("Use Plex as a streaming source", isOn: $plex.selection.enabled)
@@ -66,6 +78,15 @@ struct SourcesView: View {
                     }
                     Text("Sources from FMHY’s video list. Available streams appear as each source responds.")
                         .font(.caption).foregroundStyle(.secondary)
+                }
+                GlassPanel(title: "Anime sources") {
+                    #if os(tvOS)
+                    animeSourceControls(library.animeSites.filter { $0.adapter != nil })
+                    #else
+                    DisclosureGroup("Manage Anime Sources", isExpanded: $showAnimeSources) {
+                        animeSourceControls(library.animeSites)
+                    }
+                    #endif
                 }
                 GlassPanel(title: "Stream language") {
                     Picker("Audio language", selection: $language) {

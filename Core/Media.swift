@@ -13,6 +13,8 @@ struct Media: Codable, Identifiable, Hashable, Sendable {
     var imdbID: String? = nil
     var backdrop: URL? = nil
     var plex: PlexReference? = nil
+    var animeSearchTitle: String? = nil
+    var animeOriginalLanguage: String? = nil
     var key: String { "\(provider)|\(plex?.serverID ?? "")|\(type)|\(id)" }
 }
 struct Episode: Codable, Identifiable, Hashable, Sendable {

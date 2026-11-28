@@ -5,9 +5,23 @@ struct BrowserSources: View {
     let media: Media
     let episode: Episode?
     @State private var expanded = false
+    @EnvironmentObject private var library: LibraryStore
 
     var body: some View {
-        if let id = media.tmdbID,
+        if media.provider == "anime" {
+            let sites = library.anime.sites
+            if !sites.isEmpty {
+                DisclosureGroup("Watch in browser", isExpanded: $expanded) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(sites) { source in
+                            Link(destination: source.link(title: media.animeSearchTitle ?? media.title)) {
+                                Label(source.name + (source.query == nil ? " · Website" : ""), systemImage: "arrow.up.right.square")
+                            }
+                        }
+                    }.padding(.vertical, 8)
+                }
+            }
+        } else if let id = media.tmdbID,
            let title = try? WebsiteTitlePath(tmdbID: id, type: media.type, episode: episode) {
             DisclosureGroup("Watch in browser", isExpanded: $expanded) {
                 VStack(alignment: .leading, spacing: 12) {

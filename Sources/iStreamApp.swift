@@ -39,12 +39,13 @@ struct iStreamApp: App {
 }
 
 enum Section: String, CaseIterable, Identifiable {
-    case movies = "Movies", series = "TV Shows", saved = "Watchlist", history = "Continue Watching", downloads = "Downloads", sources = "Sources", appearance = "Settings"
+    case movies = "Movies", series = "TV Shows", anime = "Anime", saved = "Watchlist", history = "Continue Watching", downloads = "Downloads", sources = "Sources", appearance = "Settings"
     var id: Self { self }
     var icon: String {
         switch self {
         case .movies: "film"
         case .series: "tv"
+        case .anime: "sparkles.tv"
         case .saved: "bookmark"
         case .history: "play.circle"
         case .downloads: "arrow.down.circle"
@@ -141,7 +142,7 @@ struct RootView: View {
                         Text("iStream").font(.system(size: 29, weight: .semibold, design: .rounded))
                     }.foregroundStyle(appearance.text).padding(.bottom, 10)
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach([Section.movies, .series, .saved, .history, .downloads]) { sidebarButton($0) }
+                        ForEach([Section.movies, .series, .anime, .saved, .history, .downloads]) { sidebarButton($0) }
                     }
                 }.padding(24)
             }.frame(maxHeight: .infinity)
@@ -235,6 +236,7 @@ struct CatalogView: View {
     @State private var revision = 0
     @State private var hasMore = false
     @State private var loadingMore = false
+    @State private var animePage = 1
     @State private var catalogGeneration = UUID()
     init(section: Section) {
         self.section = section
@@ -275,7 +277,7 @@ struct CatalogView: View {
             HStack(spacing: 18) {
                 TextField(searchPrompt, text: $query)
                     .accessibilityIdentifier("tv.catalog.search")
-                if !local {
+                if !local && section != .anime {
                     Picker("Catalog", selection: $catalogOrigin) {
                         Text("Discover").tag("discover")
                         Text("Plex Library").tag("plex")
@@ -323,7 +325,7 @@ struct CatalogView: View {
                     }
                     Spacer(minLength: 0)
                 }.padding(.top, 6)
-                if !local {
+                if !local && section != .anime {
                     Picker("Catalog", selection: $catalogOrigin) {
                         Text("Discover").tag("discover")
                         Text("Plex Library").tag("plex")
@@ -378,6 +380,7 @@ struct CatalogView: View {
                 return plex.libraries.first(where: { $0.id == id }).map { "Plex · " + $0.name } ?? "Choose your library in Sources → Plex."
             }
             return "Browse your Plex library or discover titles from your streaming sources."
+        case .anime: return "Browse and search anime series and movies."
         case .saved: return "Your next movie night starts here."
         case .history: return "Pick up where you left off."
         case .downloads, .sources, .appearance: return ""
@@ -387,19 +390,22 @@ struct CatalogView: View {
         guard !local else { return }
         let generation = UUID()
         catalogGeneration = generation
-        loading = true; error = nil; items = []; hasMore = false; loadingMore = false
+        loading = true; error = nil; items = []; hasMore = false; loadingMore = false; animePage = 1
         do {
             if !query.isEmpty { try await Task.sleep(for: .milliseconds(350)) }
             let type = section == .series ? "series" : "movie"
             let result: [Media]
-            if catalogOrigin == "plex" {
+            var moreAnime = false
+            if section == .anime {
+                (result, moreAnime) = try await library.anime.page(query: query, number: 1)
+            } else if catalogOrigin == "plex" {
                 result = try await plex.client.catalog(selection: plex.selection, type: type, query: query)
             } else {
                 result = try await library.provider.catalog(type: type, query: query, movieCategory: activeCategory)
             }
             try Task.checkCancellation()
             guard generation == catalogGeneration else { return }
-            items = result; hasMore = catalogOrigin == "plex" && result.count >= 100; loading = false
+            items = result; hasMore = section == .anime ? moreAnime : catalogOrigin == "plex" && result.count >= 100; loading = false
         } catch is CancellationError { }
         catch {
             guard !Task.isCancelled else { return }
@@ -407,15 +413,23 @@ struct CatalogView: View {
         }
     }
     private func loadMore() async {
-        guard catalogOrigin == "plex", hasMore, !loadingMore else { return }
+        guard section == .anime || catalogOrigin == "plex", hasMore, !loadingMore else { return }
         let generation = catalogGeneration
         loadingMore = true
         do {
-            let result = try await plex.client.catalog(selection: plex.selection, type: section == .series ? "series" : "movie", query: query, offset: items.count)
+            let result: [Media]
+            let more: Bool
+            if section == .anime {
+                (result, more) = try await library.anime.page(query: query, number: animePage + 1)
+            } else {
+                result = try await plex.client.catalog(selection: plex.selection, type: section == .series ? "series" : "movie", query: query, offset: items.count)
+                more = result.count >= 100
+            }
             guard generation == catalogGeneration else { return }
             var seen = Set(items.map(\.key))
             items += result.filter { seen.insert($0.key).inserted }
-            hasMore = result.count >= 100
+            hasMore = more
+            if section == .anime { animePage += 1 }
         } catch { if generation == catalogGeneration { self.error = error.localizedDescription } }
         if generation == catalogGeneration { loadingMore = false }
     }

@@ -1,4 +1,4 @@
-iStream 0.2.8 development preview
+iStream 0.2.9 development preview
 
 A native Streamer replacement built with iPlex components.
 Targets macOS 14+, Windows with .NET Framework 4.8+, iOS/iPadOS 17+, and tvOS 17+.
@@ -14,6 +14,12 @@ What's included:
 - Cno Beta and Q62 play directly in the app. Q62 matches TMDB identifiers
   and supplies audio-language tags when available.
 - Watch in browser links for nine starred FMHY sites on macOS and iOS.
+- Anime has its own AniList catalog, episode picker, and source settings.
+  AnimeX, AniLight and AniMoTVSlash play directly when compatible videos are available.
+  AnimeX and AniLight offer original-language and English dub streams where available.
+  Watch in Browser on
+  macOS, iPhone, iPad, and Windows lists 70 sites in FMHY order. Apple TV
+  shows playable in-app streams.
 - Configured Stremio manifest installation for direct HTTP(S) add-ons.
 - Plex PIN account linking, server discovery, and separate Movies and TV
   library selection. Original files play through VLC; no transcode fallback.
@@ -43,7 +49,7 @@ What's included:
 - Classics and the Internet Archive provider have been removed.
 
 Getting started:
-Use Movies or TV Shows, open a title, select an episode if applicable,
+Use Movies, TV Shows, or Anime, open a title, select an episode if applicable,
 then choose a stream. Website adapters are enabled by default. Sources
 appear progressively, with no more than three website adapters queued
 at once. Sources can be enabled/disabled independently.
@@ -72,7 +78,8 @@ Playback:
 Available Streams shows the highest reported quality first. Streams with
 unreported quality appear at the bottom. Settings → Playback has an opt-in
 setting to play the highest quality result automatically after checking
-sources. The audio-language filter applies before quality sorting.
+sources. If a source fails, autoplay tries the next ranked source. The
+audio-language filter applies before quality sorting.
 The player selects the preferred audio track if the video offers it.
 
 Windows:

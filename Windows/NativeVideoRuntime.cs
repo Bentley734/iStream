@@ -28,7 +28,7 @@ namespace IStream.Windows
         internal readonly CreatePlayer Player;
         internal readonly CreateMedia Media;
         internal readonly SetPointer SetMedia, Window, AddOption, Crop;
-        internal readonly IntValue Play, State, Seekable, Subtitle, Audio;
+        internal readonly IntValue Play, State, Seekable, HasVideoOutput, Subtitle, Audio;
         internal readonly SetInt SetSubtitle, SetAudio;
         readonly CreatePlayer subtitleDescriptions, audioDescriptions;
         readonly Release releaseDescriptions;
@@ -82,6 +82,7 @@ namespace IStream.Windows
             Stop = Bind<Release>(module, "libvlc_media_player_stop");
             State = Bind<IntValue>(module, "libvlc_media_player_get_state");
             Seekable = Bind<IntValue>(module, "libvlc_media_player_is_seekable");
+            HasVideoOutput = Bind<IntValue>(module, "libvlc_media_player_has_vout");
             Time = Bind<LongValue>(module, "libvlc_media_player_get_time");
             Length = Bind<LongValue>(module, "libvlc_media_player_get_length");
             Seek = Bind<SetLong>(module, "libvlc_media_player_set_time");

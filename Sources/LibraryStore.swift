@@ -17,21 +17,27 @@ final class LibraryStore: ObservableObject {
     @Published var addons: [Addon] = [] { didSet { save(addons, "addons") } }
     @Published var watchlist: [Media] = [] { didSet { save(watchlist, "watchlist") } }
     @Published var history: [WatchRecord] = [] { didSet { save(history, "history") } }
+    let animeSites = AnimeSite.load()
+    @Published var disabledAnimeSites: Set<String> = [] { didSet { save(disabledAnimeSites, "disabledAnimeSites") } }
+    var anime: AnimeProvider { AnimeProvider(sites: animeSites.filter { !disabledAnimeSites.contains($0.id) }) }
     let plex = PlexStore()
     private let defaults = UserDefaults.standard
     init() {
         websites = WebsiteSource.restoring(load("websites") ?? [])
         addons = load("addons") ?? []
+        disabledAnimeSites = load("disabledAnimeSites") ?? []
         watchlist = (load("watchlist") as [Media]? ?? []).filter { $0.provider != "archive" }
         history = (load("history") as [WatchRecord]? ?? []).filter { $0.media.provider != "archive" }
     }
     var provider: AddonProvider { AddonProvider(addons: addons) }
     var streaming: StreamingProvider { StreamingProvider(addons: provider, websites: websites) }
     func source(for media: Media) -> any MediaProvider {
+        if media.provider == "anime" { return anime }
         if media.plex != nil { return PlexProvider(client: plex.client, selection: plex.selection) }
         return streaming
     }
     func reports(_ media: Media, episode: Episode?) -> AsyncStream<StreamReport> {
+        if media.provider == "anime" { return anime.reports(media, episode: episode) }
         let web = streaming
         let client = plex.client
         let selection = plex.selection

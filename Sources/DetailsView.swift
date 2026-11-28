@@ -5,6 +5,8 @@ struct Playback: Identifiable {
     let media: Media
     let episode: Episode?
     let stream: Stream
+    // A nil list denotes a manually chosen source, including local downloads.
+    var nextRankedStreams: [Stream]? = nil
 }
 
 struct DetailsView: View {
@@ -41,7 +43,7 @@ struct DetailsView: View {
     #endif
     var media: Media { detail ?? initial }
     var episode: Episode? { media.episodes.first { $0.id == selectedEpisode } }
-    var requestKey: String { "\(plex.stateKey)|\(detailLoaded)|\(media.tmdbID ?? 0)|\(library.websites.filter(\.enabled).map(\.id).joined())|\(selectedEpisode ?? "movie")|\(revision)|\(library.addons.filter(\.enabled).map(\.id).joined())" }
+    var requestKey: String { "\(library.disabledAnimeSites.sorted().joined(separator: ","))|\(plex.stateKey)|\(detailLoaded)|\(media.tmdbID ?? 0)|\(library.websites.filter(\.enabled).map(\.id).joined())|\(selectedEpisode ?? "movie")|\(revision)|\(library.addons.filter(\.enabled).map(\.id).joined())" }
     var visibleStreams: [Stream] {
         PlaybackQuality.ordered(report.streams.filter { audioLanguage.matches($0, includeUnknown: includeUnknown) })
     }
@@ -104,10 +106,8 @@ struct DetailsView: View {
                     Text(includeUnknown ? "Showing \(audioLanguage.label) audio and streams without an audio-language tag." : "Only streams tagged with \(audioLanguage.label) audio are shown.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                #if !os(tvOS)
-                BrowserSources(media: media, episode: episode)
-                #endif
                 streamResults
+                BrowserSources(media: media, episode: episode)
             }.padding(28)
         }
         .streamPageBackground().navigationTitle(media.title)
@@ -150,7 +150,9 @@ struct DetailsView: View {
         #if os(tvOS)
         if !loading && visibleStreams.isEmpty && report.streams.isEmpty && error == nil {
             ContentUnavailableView("No streams available", systemImage: "play.slash",
-                                   description: Text("Try refreshing or select another episode."))
+                                   description: Text(media.provider == "anime"
+                                    ? "No Anime source returned a stream Apple TV can play."
+                                    : "Try refreshing or select another episode."))
         }
         #endif
         if !report.messages.isEmpty {
@@ -330,9 +332,9 @@ struct DetailsView: View {
             }
         }
     }
-    private func startPlayback(with stream: Stream) {
+    private func startPlayback(with stream: Stream, nextRankedStreams: [Stream]? = nil) {
         startedPlayback.insert(episode?.id ?? media.key)
-        playback = Playback(media: media, episode: episode, stream: stream)
+        playback = Playback(media: media, episode: episode, stream: stream, nextRankedStreams: nextRankedStreams)
     }
 
     private func loadStreams() async {
@@ -345,9 +347,11 @@ struct DetailsView: View {
             }
             try Task.checkCancellation()
             loading = false
-            if autoPlayHighestQuality, playback == nil, !startedPlayback.contains(episode?.id ?? media.key),
-               let stream = visibleStreams.first {
-                startPlayback(with: stream)
+            if autoPlayHighestQuality, playback == nil, !startedPlayback.contains(episode?.id ?? media.key) {
+                let ranked = visibleStreams
+                if let first = ranked.first {
+                    startPlayback(with: first, nextRankedStreams: Array(ranked.dropFirst()))
+                }
             }
         } catch {
             guard !Task.isCancelled else { return }
@@ -362,7 +366,9 @@ struct PlaybackView: View {
     @EnvironmentObject private var library: LibraryStore
     @Environment(\.dismiss) private var dismiss
     @State private var failed = false
-    @State private var retry = UUID()
+    @State private var attempt = UUID()
+    @State private var rankedIndex = 0
+    @State private var resumeOverride: Double?
     #if os(macOS)
     @State private var presentation = MacVideoPresentation()
     #endif
@@ -373,7 +379,7 @@ struct PlaybackView: View {
                 failureMessage
                     .onExitCommand { dismiss() }
             } else {
-                player.id(retry)
+                player.id(attempt)
             }
         }
         .background { Color.black.ignoresSafeArea() }
@@ -393,7 +399,7 @@ struct PlaybackView: View {
             if failed {
                 failureMessage
             } else {
-                player.id(retry)
+                player.id(attempt)
             }
         }
         .background { Color.black.ignoresSafeArea() }
@@ -403,11 +409,36 @@ struct PlaybackView: View {
         #endif
         #endif
     }
+    private var currentStream: Stream {
+        guard rankedIndex > 0, let ranked = playback.nextRankedStreams else { return playback.stream }
+        return ranked[rankedIndex - 1]
+    }
+
+    private func handleFailure(position: Double?, for failedAttempt: UUID) {
+        guard attempt == failedAttempt, !failed else { return }
+        if let position, position.isFinite, position >= 5 {
+            resumeOverride = position
+            library.update(playback.media, episode: playback.episode, seconds: position, completed: false)
+        }
+        if let ranked = playback.nextRankedStreams, rankedIndex < ranked.count {
+            rankedIndex += 1
+            attempt = UUID()
+        } else {
+            failed = true
+        }
+    }
+
     private var failureMessage: some View {
-        VStack(spacing: 18) {
-            Text("This stream could not be played.").font(.title2)
-            Text("Try another source or retry this stream.").foregroundStyle(.secondary)
-            Button("Retry") { retry = UUID(); failed = false }
+        let automatic = playback.nextRankedStreams != nil
+        return VStack(spacing: 18) {
+            Text(automatic ? "No eligible streams could be played." : "This stream could not be played.").font(.title2)
+            Text(automatic ? "Retry the ranked sources or return to the stream list." : "Try another source or retry this stream.")
+                .foregroundStyle(.secondary)
+            Button(automatic ? "Retry Ranked Sources" : "Retry") {
+                rankedIndex = 0
+                attempt = UUID()
+                failed = false
+            }
             #if os(tvOS)
             Button("Close") { dismiss() }
             #endif
@@ -415,13 +446,17 @@ struct PlaybackView: View {
     }
 
     private var player: some View {
-        NativeVideoPlayer(url: playback.stream.url,
-                          startAt: library.record(playback.media, episode: playback.episode).flatMap { $0.completed ? nil : $0.seconds } ?? 0,
+        let source = currentStream
+        let activeAttempt = attempt
+        return NativeVideoPlayer(url: source.url,
+                          startAt: resumeOverride ?? library.record(playback.media, episode: playback.episode)
+                              .flatMap { $0.completed ? nil : $0.seconds } ?? 0,
                           subtitleMode: .automatic,
                           progress: { seconds, completed in
+                              guard attempt == activeAttempt, !failed else { return }
                               library.update(playback.media, episode: playback.episode, seconds: seconds, completed: completed)
-                          }, fallback: nil, onFailure: { failed = true },
-                          preferredAudioLanguage: audioLanguage, httpReferer: playback.stream.referer,
+                          }, fallback: nil, onFailure: { position in handleFailure(position: position, for: activeAttempt) },
+                          preferredAudioLanguage: audioLanguage, httpReferer: source.referer,
                           playbackTitle: playback.media.title)
         #if os(macOS)
         .environment(\.macVideoPresentation, presentation)

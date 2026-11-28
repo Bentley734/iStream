@@ -104,6 +104,19 @@ namespace IStream.Windows
                     else if (!library.Values.DisabledSources.Contains(name)) library.Values.DisabledSources.Add(name);
                 }));
             }
+            form.Controls.Add(Heading("Anime sources"));
+            var animeSites = new CheckedListBox { Width = 495, Height = 150, CheckOnClick = true, AccessibleName = "Anime sources",
+                BackColor = Theme.Surface, ForeColor = Theme.Ink };
+            foreach (var site in AnimeCatalog.Sites)
+                animeSites.Items.Add(site.name + (site.adapter == null ? " · Browser" : ""), !library.Values.DisabledAnimeSites.Contains(site.id));
+            animeSites.ItemCheck += (_, change) =>
+            {
+                var id = AnimeCatalog.Sites[change.Index].id;
+                if (change.NewValue == CheckState.Checked) library.Values.DisabledAnimeSites.Remove(id);
+                else if (!library.Values.DisabledAnimeSites.Contains(id)) library.Values.DisabledAnimeSites.Add(id);
+                library.Save();
+            };
+            form.Controls.Add(animeSites);
             form.Controls.Add(Heading("Streaming add-ons"));
             form.Controls.Add(Theme.Text("HTTPS or stremio:// manifest URL"));
             var input = new TextBox { Width = 495, AccessibleName = "Add-on manifest URL", BackColor = Theme.Surface, ForeColor = Theme.Ink };

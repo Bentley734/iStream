@@ -22,8 +22,11 @@ namespace IStream.Windows
         public string Imdb { get; set; }
         public string Tmdb { get; set; }
         public string PlexServer { get; set; }
+        public bool Anime { get; set; }
+        public string AnimeSearchTitle { get; set; }
+        public string AnimeOriginalLanguage { get; set; }
         public Episode[] Episodes { get; set; }
-        public string Key { get { return (PlexServer ?? "discover") + "/" + Type + "/" + Id; } }
+        public string Key { get { return (Anime ? "anime" : PlexServer ?? "discover") + "/" + Type + "/" + Id; } }
         public override string ToString() { return Name; }
     }
 
@@ -83,6 +86,7 @@ namespace IStream.Windows
         public Guid PlexClient = Guid.NewGuid();
         public string PlexServer, MovieLibrary, TelevisionLibrary;
         public List<string> Addons = new List<string>();
+        public List<string> DisabledAnimeSites = new List<string>();
         public List<string> DisabledSources = new List<string>();
         public List<Title> Watchlist = new List<Title>();
         public List<WatchRecord> History = new List<WatchRecord>();

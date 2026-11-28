@@ -80,13 +80,29 @@ namespace IStream.Windows
             return document;
         }
 
-        internal async Task<string> Page(string address, CancellationToken ct)
+        internal async Task<string> Page(string address, CancellationToken ct, Uri referer = null, bool readPrefix = false)
         {
             using (var request = Request(new Uri(address), HttpMethod.Get))
-            using (var response = await client.SendAsync(request, ct))
             {
-                response.EnsureSuccessStatusCode();
-                return await response.Content.ReadAsStringAsync();
+                if (referer != null) request.Headers.Referrer = referer;
+                var completion = readPrefix ? HttpCompletionOption.ResponseHeadersRead : HttpCompletionOption.ResponseContentRead;
+                using (var response = await client.SendAsync(request, completion, ct))
+                {
+                    response.EnsureSuccessStatusCode();
+                    if (!readPrefix) return await response.Content.ReadAsStringAsync();
+                    using (var input = await response.Content.ReadAsStreamAsync())
+                    using (var prefix = new MemoryStream())
+                    {
+                        var buffer = new byte[4096];
+                        while (prefix.Length < 16384)
+                        {
+                            int read = await input.ReadAsync(buffer, 0, buffer.Length, ct);
+                            if (read == 0) break;
+                            prefix.Write(buffer, 0, read);
+                        }
+                        return System.Text.Encoding.UTF8.GetString(prefix.ToArray());
+                    }
+                }
             }
         }
 

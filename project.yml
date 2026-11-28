@@ -3,8 +3,8 @@ options:
   createIntermediateGroups: true
 settings:
   SWIFT_VERSION: 5.0
-  MARKETING_VERSION: 0.2.8
-  CURRENT_PROJECT_VERSION: 10
+  MARKETING_VERSION: 0.2.9
+  CURRENT_PROJECT_VERSION: 11
   GENERATE_INFOPLIST_FILE: YES
   INFOPLIST_KEY_CFBundleDisplayName: iStream
   INFOPLIST_KEY_NSLocalNetworkUsageDescription: iStream connects to your Plex Media Server.
