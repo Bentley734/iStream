@@ -43,7 +43,7 @@ final class PlexStore: ObservableObject {
                         await refresh()
                         return
                     }
-                    try await Task.sleep(for: .seconds(2))
+                    try await Task.sleep(nanoseconds: 2_000_000_000)
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -102,6 +102,7 @@ struct PlexProvider: MediaProvider {
     func streams(_ media: Media, episode: Episode?) async throws -> StreamReport { try await client.streams(media, episode: episode, selection: selection) }
 }
 
+#if !ISTREAM_LEGACY
 struct PlexArtwork: View {
     let media: Media
     var backdrop = false
@@ -122,3 +123,4 @@ struct PlexArtwork: View {
         }
     }
 }
+#endif

@@ -595,7 +595,7 @@ namespace IStream.Windows
                 var item = list.SelectedItem as SavedVideo;
                 if (item == null) return;
                 if (!File.Exists(library.VideoPath(item))) { ShowDownloads(); return; }
-                Play(item.Title, item.Episode, new PlaybackSource { Url = new Uri(library.VideoPath(item)), Name = item.Name, Detail = "Downloaded" });
+                Play(item.Title, item.Episode, new PlaybackSource { Url = new Uri(library.VideoPath(item)), Name = item.Name, Detail = "Downloaded", Languages = item.Languages ?? new string[0] });
             };
             list.DoubleClick += delegate { open(); };
             ClearToolbar();

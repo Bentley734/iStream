@@ -87,7 +87,7 @@ final class LibraryStore: ObservableObject {
         if !completed && seconds < 5 { return }
         let old = record(media, episode: episode)
         let value = WatchRecord(media: snapshot(media), episode: episode, seconds: seconds,
-                                completed: completed || (old?.completed ?? false), updated: .now)
+                                completed: completed || (old?.completed ?? false), updated: Date())
         history.removeAll { $0.id == value.id }
         history.insert(value, at: 0)
         history = Array(history.prefix(100))

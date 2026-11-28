@@ -12,6 +12,15 @@ struct PreferencesSmoke {
         precondition(!AudioLanguage.it.matchesAudioTrack(languageTag: nil, name: "Make it happen"))
         precondition(!AudioLanguage.es.matchesAudioTrack(languageTag: nil, name: "French / Spanish"))
         precondition(!AudioLanguage.all.matchesAudioTrack(languageTag: "eng", name: "English"))
+        let englishAudio = PlaybackTrack(id: 1, name: "Track 1", language: "eng")
+        let japaneseAudio = PlaybackTrack(id: 2, name: "Japanese")
+        let captions = [PlaybackTrack(id: 3, name: "[French]"), PlaybackTrack(id: 4, name: "English", language: "eng")]
+        precondition(PlaybackSubtitles.automatic(preference: .all, audio: englishAudio, audioCount: 1, sourceLanguages: [], subtitles: captions) == -1)
+        precondition(PlaybackSubtitles.automatic(preference: .all, audio: japaneseAudio, audioCount: 2, sourceLanguages: ["en"], subtitles: captions) == 4)
+        precondition(PlaybackSubtitles.automatic(preference: .fr, audio: englishAudio, audioCount: 2, sourceLanguages: [], subtitles: captions) == 3)
+        precondition(PlaybackSubtitles.automatic(preference: .all, audio: nil, audioCount: 1, sourceLanguages: ["ja"], subtitles: captions) == 4)
+        precondition(PlaybackSubtitles.automatic(preference: .all, audio: nil, audioCount: 2, sourceLanguages: ["ja"], subtitles: captions) == -1)
+        precondition(PlaybackSubtitles.automatic(preference: .zh, audio: japaneseAudio, audioCount: 1, sourceLanguages: [], subtitles: captions) == -1)
         let qualityURL = URL(string: "https://example.com/video.m3u8")!
         let hevc = Stream(id: "full", name: "Plex", detail: "1080p · HEVC", url: qualityURL, priority: -1)
         let fourK = Stream(id: "4k", name: "Test", detail: "HLS · 4K UHD", url: qualityURL, priority: 2)
@@ -51,6 +60,6 @@ struct PreferencesSmoke {
         precondition(moon.streams.count == 1 && moon.streams[0].referer?.host == "player.vidzee.wtf")
         let native = RiveResolver.nativeURL(URL(string: "https://cors.corsflix.net/m3u8?url=https%3A%2F%2Fexample.com%2Fvideo.m3u8")!)
         precondition(native?.absoluteString == "https://example.com/video.m3u8")
-        print("PASS: language filter, optional unknowns, subtitle exclusion, ISO aliases, preference migration, deduplication, new adapters")
+        print("PASS: language filter, optional unknowns, automatic subtitles, ISO aliases, preference migration, deduplication, new adapters")
     }
 }

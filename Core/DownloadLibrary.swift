@@ -9,6 +9,7 @@ struct DownloadedVideo: Codable, Identifiable, Sendable {
     let filename: String
     let bytes: Int64
     let date: Date
+    var audioLanguages: [String]? = nil
 
     var title: String { Self.title(media, episode: episode) }
 
@@ -49,7 +50,7 @@ struct DownloadLibrary: Sendable {
         guard let ext = stream.downloadableExtension else { throw SourceError.invalidResponse }
         var request = URLRequest(url: stream.url)
         if let referer = stream.referer { request.setValue(referer.absoluteString, forHTTPHeaderField: "Referer") }
-        let (temp, response) = try await session.download(for: request)
+        let (temp, response) = try await session.streamDownload(for: request)
         defer { try? FileManager.default.removeItem(at: temp) }
         try Task.checkCancellation()
         guard let response = response as? HTTPURLResponse, response.url?.scheme == "https" else {
@@ -72,7 +73,7 @@ struct DownloadLibrary: Sendable {
         let basename = cleaned.isEmpty ? "Video" : String(cleaned.prefix(50))
         let record = DownloadedVideo(id: UUID(), sourceID: DownloadedVideo.sourceID(media, episode: episode, stream: stream),
                                      source: stream.name, media: snapshot, episode: episode,
-                                     filename: "\(basename).\(ext)", bytes: Int64(size), date: .now)
+                                     filename: "\(basename).\(ext)", bytes: Int64(size), date: Date(), audioLanguages: stream.audioLanguages)
         let files = FileManager.default
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         let stage = folder.appendingPathComponent(".\(record.id.uuidString)", isDirectory: true)

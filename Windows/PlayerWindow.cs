@@ -24,7 +24,7 @@ namespace IStream.Windows
         readonly Timer poll = new Timer { Interval = 250 };
         IntPtr instance, player;
         long position, duration;
-        bool scrubbing, ready, startedVideo, ended, resuming, audioChosen, filling;
+        bool scrubbing, ready, startedVideo, ended, resuming, audioChosen, subtitleChosen, filling;
         internal bool Failed { get; private set; }
         DateTime deadline, reportAt;
 
@@ -61,7 +61,11 @@ namespace IStream.Windows
             subtitles.SelectionChangeCommitted += delegate
             {
                 var track = subtitles.SelectedItem as NativeVideoRuntime.Track;
-                if (track != null && player != IntPtr.Zero) vlc.SetSubtitle(player, track.Id);
+                if (track != null && player != IntPtr.Zero)
+                {
+                    subtitleChosen = true;
+                    vlc.SetSubtitle(player, track.Id);
+                }
             };
             timeline.MouseDown += delegate { scrubbing = true; };
             timeline.MouseUp += delegate { scrubbing = false; Seek(duration * timeline.Value / timeline.Maximum); };
@@ -157,12 +161,23 @@ namespace IStream.Windows
             var current = vlc.Audio(player);
             if (!audioChosen && language != "all" && tracks.Count > 1)
             {
-                var matches = tracks.Where(track => AudioPreferences.Codes(track.ToString(), 3).SequenceEqual(new[] { language })).ToArray();
+                var matches = tracks.Where(track => AudioPreferences.TrackLanguage(track.ToString()) == language).ToArray();
                 if (matches.Any(track => track.Id == current)) audioChosen = true;
                 else if (matches.Length > 0 && vlc.SetAudio(player, matches[0].Id) == 0) current = vlc.Audio(player);
             }
             UpdateChoice(audio, tracks, current, tracks.Count > 1);
             var captions = vlc.Tracks(player, false);
+            if (!subtitleChosen)
+            {
+                string preferred = language == "all" ? "en" : language;
+                var playing = tracks.FirstOrDefault(track => track.Id == current);
+                string spoken = AudioPreferences.TrackLanguage(playing?.ToString()) ??
+                    (tracks.Count <= 1 && source.Languages.Length == 1 ? source.Languages[0] : null);
+                var translated = spoken == null || spoken == preferred ? null :
+                    captions.FirstOrDefault(track => AudioPreferences.TrackLanguage(track.ToString()) == preferred);
+                int desired = translated?.Id ?? -1;
+                if (vlc.Subtitle(player) != desired) vlc.SetSubtitle(player, desired);
+            }
             if (captions.Count > 0) captions.Insert(0, new NativeVideoRuntime.Track(-1, "Subtitles Off"));
             UpdateChoice(subtitles, captions, vlc.Subtitle(player), captions.Count > 0);
         }

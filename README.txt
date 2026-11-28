@@ -1,4 +1,4 @@
-iStream 0.2.10 development preview
+iStream 0.2.11 development preview
 
 A native Streamer replacement built with iPlex components.
 Targets macOS 14+, Windows with .NET Framework 4.8+, iOS/iPadOS 17+, and tvOS 17+.
@@ -81,6 +81,10 @@ setting to play the highest quality result automatically after checking
 sources. If a source fails, autoplay tries the next ranked source. The
 audio-language filter applies before quality sorting.
 The player selects the preferred audio track if the video offers it.
+Subtitles start off when audio matches that language. With All Languages
+selected, English is the subtitle preference. Other audio languages use
+an available subtitle track in the preferred language. Manual choices
+take precedence for the current playback.
 
 Windows:
 Extract the entire Windows ZIP and open iStream.exe. Keep Runtime beside
@@ -136,3 +140,12 @@ stream lookup. Plex credentials are sent only to Plex and its discovered
 server connections. No iPlex settings/library data are modified.
 
 See Resources/iPlex-PROVENANCE.txt and Resources/VideoLAN-*.txt.
+
+iStream Legacy:
+The separate iStream-iOS-Legacy target uses SwiftUI controls available on
+iOS/iPadOS 14 and shares the catalog, streaming, Plex, and download code.
+It has its own bundle identifier and can install beside the modern app.
+Run ./build-legacy.sh to create the unsigned sideloading IPA in dist/.
+Sign the IPA before installing it. The toolchain may warn that its supported
+deployment targets begin at iOS 15. The legacy build retains iOS 14 API
+availability checks and verifies that the package declares iOS 14.0.

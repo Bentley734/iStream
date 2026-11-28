@@ -26,7 +26,7 @@ struct BrowserSources: View {
             DisclosureGroup("Watch in browser", isExpanded: $expanded) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("These sites use their own player and audio settings.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundColor(.secondary)
                     ForEach(BrowserSource.starred) { source in
                         Link(destination: source.url(for: title)) {
                             Label(source.name, systemImage: "arrow.up.right.square")

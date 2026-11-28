@@ -85,7 +85,7 @@ struct HTTPClient: Sendable {
         var request = input
         request.timeoutInterval = timeout
         request.setValue("iStream/0.1", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.streamData(for: request)
         guard let response = response as? HTTPURLResponse else { throw SourceError.invalidResponse }
         guard (200..<300).contains(response.statusCode) else { throw SourceError.http(response.statusCode) }
         return data

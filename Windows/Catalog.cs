@@ -99,6 +99,17 @@ namespace IStream.Windows
                 .Select(choice => choice.Code).ToArray();
         }
 
+        internal static string TrackLanguage(string name)
+        {
+            var normalized = (name ?? "").Trim().ToLowerInvariant();
+            var primary = normalized.Split('-', '_')[0];
+            var exact = Choices.Skip(1).FirstOrDefault(choice => choice.Aliases.Contains(normalized) ||
+                (primary.Length <= 3 && choice.Aliases.Contains(primary)));
+            if (exact != null) return exact.Code;
+            var found = Codes(name, 3);
+            return found.Length == 1 ? found[0] : null;
+        }
+
         internal static string[] Tags(IDictionary<string, object> row, params string[] labels)
         {
             var tags = new HashSet<string>();

@@ -73,6 +73,7 @@ namespace IStream.Windows
         public Episode Episode { get; set; }
         public string Name { get; set; }
         public string File { get; set; }
+        public string[] Languages { get; set; }
         public override string ToString() { return Title.Name + (Episode == null ? "" : " · " + Episode) + "  ·  " + Name; }
     }
 
@@ -181,7 +182,7 @@ namespace IStream.Windows
         internal async Task Download(Title title, Episode episode, PlaybackSource source, Network network, CancellationToken cancellation)
         {
             if (!source.Downloadable) throw new InvalidOperationException("This source is only available for streaming.");
-            var item = new SavedVideo { Title = title, Episode = episode, Name = source.Name,
+            var item = new SavedVideo { Title = title, Episode = episode, Name = source.Name, Languages = source.Languages,
                 File = Guid.NewGuid().ToString("N") + (source.FileExtension ?? Path.GetExtension(source.Url.AbsolutePath)) };
             var destination = VideoPath(item);
             Directory.CreateDirectory(Path.GetDirectoryName(destination));

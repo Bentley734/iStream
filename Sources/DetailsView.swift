@@ -457,7 +457,7 @@ struct PlaybackView: View {
                               library.update(playback.media, episode: playback.episode, seconds: seconds, completed: completed)
                           }, fallback: nil, onFailure: { position in handleFailure(position: position, for: activeAttempt) },
                           preferredAudioLanguage: audioLanguage, httpReferer: source.referer,
-                          playbackTitle: playback.media.title)
+                          playbackTitle: playback.media.title, sourceAudioLanguages: source.audioLanguages)
         #if os(macOS)
         .environment(\.macVideoPresentation, presentation)
         #endif

@@ -78,7 +78,7 @@ actor PlexClient {
         return value
     }
     private func read(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.streamData(for: request)
         guard let response = response as? HTTPURLResponse else { throw PlexFailure("Plex returned an unexpected response.") }
         guard (200..<300).contains(response.statusCode) else {
             if response.statusCode == 401 || response.statusCode == 403 { throw PlexFailure("Plex access was denied. Reconnect your account or check library access.") }
@@ -91,10 +91,10 @@ actor PlexClient {
         let data = try await read(request(URL(string: "https://plex.tv/api/v2/pins?strong=false")!, method: "POST"))
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let id = json["id"] as? Int, let code = json["code"] as? String else { throw PlexFailure("Plex did not return a link code.") }
-        return PlexPIN(id: id, code: code, expiresAt: .now.addingTimeInterval(json["expiresIn"] as? Double ?? 300))
+        return PlexPIN(id: id, code: code, expiresAt: Date().addingTimeInterval(json["expiresIn"] as? Double ?? 300))
     }
     func poll(_ pin: PlexPIN) async throws -> Bool {
-        guard pin.expiresAt > .now else { throw PlexFailure("The Plex code expired. Generate another code.") }
+        guard pin.expiresAt > Date() else { throw PlexFailure("The Plex code expired. Generate another code.") }
         let generation = credentialGeneration
         let data = try await read(request(URL(string: "https://plex.tv/api/v2/pins/\(pin.id)")!))
         try Task.checkCancellation()

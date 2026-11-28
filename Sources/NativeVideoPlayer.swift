@@ -17,6 +17,7 @@ struct NativeVideoPlayer: View {
     var preferredAudioLanguage: AudioLanguage = .all
     var httpReferer: URL? = nil
     var playbackTitle: String? = nil
+    var sourceAudioLanguages: [String] = []
 
     #if os(tvOS)
     @Environment(\.dismiss) private var dismiss
@@ -56,18 +57,12 @@ struct NativeVideoPlayer: View {
     @State private var scrubPosition = 0.0
     @State private var inlineFill = false
     @State private var framing = VideoFraming()
-    @State private var subtitles: [SubtitleTrack] = []
+    @State private var subtitles: [PlaybackTrack] = []
     @State private var selectedSubtitle: Int32 = -1
-    @State private var subtitleDefaultApplied = false
-    @State private var subtitleCount = -1
-    @State private var audioTracks: [SubtitleTrack] = []
+    @State private var subtitleChosenManually = false
+    @State private var audioTracks: [PlaybackTrack] = []
     @State private var selectedAudio: Int32 = -1
     @State private var audioSelectionIsFinal = false
-
-    private struct SubtitleTrack: Identifiable, Equatable {
-        let id: Int32
-        let name: String
-    }
 
     private var fillsViewport: Bool {
         #if os(macOS)
@@ -201,7 +196,7 @@ struct NativeVideoPlayer: View {
     }
 
     private func tvTracks(_ menu: TVTrackMenu) -> some View {
-        let tracks = menu == .audio ? audioTracks : [SubtitleTrack(id: -1, name: "Off")] + subtitles
+        let tracks = menu == .audio ? audioTracks : [PlaybackTrack(id: -1, name: "Off")] + subtitles
         let selected = menu == .audio ? selectedAudio : selectedSubtitle
         return VStack(alignment: .leading, spacing: 16) {
             Text(menu.rawValue).font(.title.bold())
@@ -212,6 +207,7 @@ struct NativeVideoPlayer: View {
                                      selected: selected == track.id) {
                             if menu == .audio { selectAudioManually(track.id) }
                             else {
+                                subtitleChosenManually = true
                                 player.currentVideoSubTitleIndex = track.id
                                 selectedSubtitle = track.id
                             }
@@ -282,7 +278,7 @@ struct NativeVideoPlayer: View {
                 if !subtitles.isEmpty {
                     Picker("Subtitles", selection: Binding(
                         get: { selectedSubtitle },
-                        set: { player.currentVideoSubTitleIndex = $0; selectedSubtitle = $0 }
+                        set: { subtitleChosenManually = true; player.currentVideoSubTitleIndex = $0; selectedSubtitle = $0 }
                     )) {
                         Text("Off").tag(Int32(-1))
                         ForEach(subtitles) { Text($0.name).tag($0.id) }
@@ -366,7 +362,7 @@ struct NativeVideoPlayer: View {
             let length = Double(player.media?.length.value?.intValue ?? 0) / 1_000
             if length > 0 { duration = length }
             seekable = player.isSeekable
-            if ready && !ended { updateSubtitles(); updateAudio() }
+            if ready && !ended { updateAudio(); updateSubtitles() }
             if awaitingSeek, ready, seekable, duration > 0 {
                 awaitingSeek = false
                 if startAt < duration { seek(startAt) }
@@ -398,8 +394,7 @@ struct NativeVideoPlayer: View {
                 player.media = makeMedia()
                 ended = false
                 current = 0
-                subtitleDefaultApplied = false
-                subtitleCount = -1
+                subtitleChosenManually = false
                 audioSelectionIsFinal = false
             }
             player.play()
@@ -417,12 +412,7 @@ struct NativeVideoPlayer: View {
         return media
     }
     private func updateAudio() {
-        let ids = player.audioTrackIndexes as? [NSNumber] ?? []
-        let names = player.audioTrackNames as? [String] ?? []
-        let tracks: [SubtitleTrack] = ids.enumerated().compactMap { index, id in
-            guard id.int32Value >= 0 else { return nil }
-            return SubtitleTrack(id: id.int32Value, name: names.indices.contains(index) ? names[index] : "Audio \(index + 1)")
-        }
+        let tracks = player.playbackTracks(audio: true)
         if tracks != audioTracks { audioTracks = tracks }
         applyPreferredAudio()
         let current = player.currentAudioTrackIndex
@@ -432,16 +422,7 @@ struct NativeVideoPlayer: View {
     private func applyPreferredAudio() {
         guard !audioSelectionIsFinal, preferredAudioLanguage != .all, audioTracks.count > 1 else { return }
 
-        var languageTags: [Int32: String] = [:]
-        for metadata in player.media?.tracksInformation as? [[String: Any]] ?? [] {
-            guard metadata[VLCMediaTracksInformationType] as? String == VLCMediaTracksInformationTypeAudio,
-                  let id = metadata[VLCMediaTracksInformationId] as? NSNumber,
-                  let language = metadata[VLCMediaTracksInformationLanguage] as? String else { continue }
-            languageTags[id.int32Value] = language
-        }
-        let matches = audioTracks.filter {
-            preferredAudioLanguage.matchesAudioTrack(languageTag: languageTags[$0.id], name: $0.name)
-        }
+        let matches = audioTracks.filter { $0.knownLanguage == preferredAudioLanguage }
         let currentTrack = player.currentAudioTrackIndex
         if matches.contains(where: { $0.id == currentTrack }) {
             audioSelectionIsFinal = true
@@ -459,20 +440,14 @@ struct NativeVideoPlayer: View {
     }
 
     private func updateSubtitles() {
-        let count = Int(player.numberOfSubtitlesTracks)
-        if count != subtitleCount {
-            subtitleCount = count
-            let ids = player.videoSubTitlesIndexes as? [NSNumber] ?? []
-            let names = player.videoSubTitlesNames as? [String] ?? []
-            subtitles = ids.enumerated().compactMap { index, number in
-                guard number.int32Value >= 0 else { return nil }
-                let name = names.indices.contains(index) ? names[index] : "Track \(index + 1)"
-                return SubtitleTrack(id: number.int32Value, name: name)
-            }
-        }
-        if !subtitleDefaultApplied, !subtitles.isEmpty {
-            if subtitleMode == .off { player.currentVideoSubTitleIndex = -1 }
-            subtitleDefaultApplied = true
+        let tracks = player.playbackTracks(audio: false)
+        if subtitles != tracks { subtitles = tracks }
+        if !subtitleChosenManually {
+            let audio = audioTracks.first { $0.id == selectedAudio }
+            let desired = subtitleMode == .off ? -1 : PlaybackSubtitles.automatic(
+                preference: preferredAudioLanguage, audio: audio, audioCount: audioTracks.count,
+                sourceLanguages: sourceAudioLanguages, subtitles: subtitles)
+            if player.currentVideoSubTitleIndex != desired { player.currentVideoSubTitleIndex = desired }
         }
         let track = player.currentVideoSubTitleIndex
         selectedSubtitle = subtitles.contains { $0.id == track } ? track : -1
