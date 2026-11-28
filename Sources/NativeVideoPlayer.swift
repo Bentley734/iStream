@@ -14,8 +14,31 @@ struct NativeVideoPlayer: View {
     let progress: (Double, Bool) -> Void
     let fallback: ((Double) -> Void)?
     var onFailure: (() -> Void)? = nil
-    var preferredAudioLanguage: String? = nil
+    var preferredAudioLanguage: AudioLanguage = .all
     var httpReferer: URL? = nil
+    var playbackTitle: String? = nil
+
+    #if os(tvOS)
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @FocusState private var tvFocus: TVFocus?
+    @State private var controlsDeadline: ContinuousClock.Instant?
+    @State private var trackMenu: TVTrackMenu?
+
+    private enum TVFocus { case reveal, play, close }
+
+    private struct PlaybackRevealStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View { configuration.label }
+    }
+
+    private enum TVTrackMenu: String, Identifiable {
+        case audio = "Audio", subtitles = "Subtitles"
+        var id: Self { self }
+    }
+
+    private var tvControlsVisible: Bool { controlsDeadline != nil }
+    #endif
 
     #if os(macOS)
     @Environment(\.macVideoPresentation) private var presentation
@@ -39,7 +62,7 @@ struct NativeVideoPlayer: View {
     @State private var subtitleCount = -1
     @State private var audioTracks: [SubtitleTrack] = []
     @State private var selectedAudio: Int32 = -1
-    @State private var audioDefaultApplied = false
+    @State private var audioSelectionIsFinal = false
 
     private struct SubtitleTrack: Identifiable, Equatable {
         let id: Int32
@@ -54,6 +77,19 @@ struct NativeVideoPlayer: View {
     }
 
     var body: some View {
+        playerLayout
+            .task(id: url) { await play() }
+            .onDisappear {
+                if ready { progress(current, ended) }
+                player.stop()
+                player.media = nil
+            }
+    }
+
+    @ViewBuilder private var playerLayout: some View {
+        #if os(tvOS)
+        tvPlayer
+        #else
         VStack(spacing: 8) {
             drawable.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay {
@@ -61,17 +97,152 @@ struct NativeVideoPlayer: View {
                 }
             controls
         }
-        #if os(tvOS)
-        .onPlayPauseCommand(perform: toggle)
         #endif
-        .task(id: url) { await play() }
-        .onDisappear {
-            if ready { progress(current, ended) }
-            player.stop()
-            player.media = nil
+    }
+
+    #if os(tvOS)
+    private var tvPlayer: some View {
+        ZStack(alignment: .bottom) {
+            drawable
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
+            if !ready { ProgressView("Opening video…").frame(maxHeight: .infinity) }
+
+            if tvControlsVisible {
+                tvControls
+                    .padding(20)
+                    .transition(.opacity)
+            } else {
+                Button(action: showTVControls) {
+                    Color.clear
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PlaybackRevealStyle())
+                .focusEffectDisabled()
+                .focused($tvFocus, equals: .reveal)
+                .accessibilityLabel("Show playback controls")
+                .accessibilityIdentifier("tv.playback.reveal")
+                .onMoveCommand { _ in showTVControls() }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            TVPlaybackRemoteActivity(onActivity: showTVControls)
+        }
+        .defaultFocus($tvFocus, tvControlsVisible ? (ready ? .play : .close) : .reveal)
+        .task(id: tvControlsVisible) {
+            tvFocus = tvControlsVisible ? (ready ? .play : .close) : .reveal
+        }
+        .task(id: controlsDeadline) {
+            guard let controlsDeadline, trackMenu == nil, !voiceOverEnabled else { return }
+            try? await ContinuousClock().sleep(until: controlsDeadline)
+            guard !Task.isCancelled else { return }
+            hideTVControls()
+        }
+        .onPlayPauseCommand {
+            toggle()
+            showTVControls()
+        }
+        .onExitCommand {
+            if tvControlsVisible { hideTVControls() }
+            else { dismiss() }
+        }
+        .sheet(item: $trackMenu, onDismiss: showTVControls) { menu in
+            tvTracks(menu)
         }
     }
 
+    private var tvControls: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 18) {
+                if let playbackTitle {
+                    Text(playbackTitle).font(.headline).lineLimit(1)
+                }
+                Spacer(minLength: 12)
+                TVActionButton(title: "Close", icon: "xmark") { dismiss() }
+                    .focused($tvFocus, equals: .close)
+            }
+            HStack(spacing: 14) {
+                Text(time(current)).monospacedDigit()
+                ProgressView(value: min(current, duration), total: max(1, duration))
+                    .accessibilityLabel("Playback position")
+                Text(time(duration)).monospacedDigit()
+            }
+            HStack(spacing: 14) {
+                TVActionButton(title: "Back 10s", icon: "gobackward.10") { seek(current - 10) }
+                    .disabled(!seekable)
+                TVActionButton(title: playing ? "Pause" : "Play", icon: playing ? "pause.fill" : "play.fill",
+                               action: toggle)
+                    .focused($tvFocus, equals: .play)
+                    .disabled(!ready)
+                TVActionButton(title: "Forward 10s", icon: "goforward.10") { seek(current + 10) }
+                    .disabled(!seekable)
+                Spacer(minLength: 12)
+                if audioTracks.count > 1 {
+                    TVActionButton(title: "Audio", icon: "waveform") { trackMenu = .audio }
+                }
+                if !subtitles.isEmpty {
+                    TVActionButton(title: "Subtitles", icon: "captions.bubble") { trackMenu = .subtitles }
+                }
+                TVActionButton(title: fillsViewport ? "Fit Video" : "Fill Screen",
+                               icon: fillsViewport ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                               action: toggleFill)
+            }
+            .focusSection()
+        }
+        .padding(22)
+        .foregroundStyle(.white)
+        .background(.black.opacity(0.82), in: .rect(cornerRadius: 24))
+        .accessibilityIdentifier("tv.playback.controls")
+    }
+
+    private func tvTracks(_ menu: TVTrackMenu) -> some View {
+        let tracks = menu == .audio ? audioTracks : [SubtitleTrack(id: -1, name: "Off")] + subtitles
+        let selected = menu == .audio ? selectedAudio : selectedSubtitle
+        return VStack(alignment: .leading, spacing: 16) {
+            Text(menu.rawValue).font(.title.bold())
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(tracks) { track in
+                        TVRailButton(title: track.name, icon: menu == .audio ? "waveform" : "captions.bubble",
+                                     selected: selected == track.id) {
+                            if menu == .audio { selectAudioManually(track.id) }
+                            else {
+                                player.currentVideoSubTitleIndex = track.id
+                                selectedSubtitle = track.id
+                            }
+                        }
+                    }
+                }
+                .padding(8)
+            }
+            .frame(height: min(CGFloat(tracks.count * 70 + 16), 450))
+            .focusSection()
+            TVActionButton(title: "Done", icon: "checkmark") { trackMenu = nil }
+        }
+        .frame(width: 650)
+        .padding(30)
+        .onExitCommand { trackMenu = nil }
+    }
+
+    private func showTVControls() {
+        guard trackMenu == nil else { return }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        if tvControlsVisible { controlsDeadline = deadline }
+        else { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { controlsDeadline = deadline } }
+    }
+
+    private func hideTVControls() {
+        guard trackMenu == nil else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { controlsDeadline = nil }
+    }
+    #endif
+
+    #if !os(tvOS)
     private var controls: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
@@ -82,9 +253,6 @@ struct NativeVideoPlayer: View {
                 Button("Forward 10 seconds", systemImage: "goforward.10") { seek(current + 10) }
                     .labelStyle(.iconOnly).disabled(!seekable)
                 Text(time(current)).monospacedDigit()
-                #if os(tvOS)
-                ProgressView(value: min(current, duration), total: max(duration, 1))
-                #else
                 Slider(value: Binding(get: { scrubbing ? scrubPosition : min(current, max(duration, 1)) },
                                       set: { scrubPosition = $0; if !scrubbing { seek($0) } }),
                        in: 0...max(duration, 1)) { Text("Playback position") }
@@ -93,23 +261,20 @@ struct NativeVideoPlayer: View {
                     else { seek(scrubPosition) }
                     scrubbing = editing
                 }.disabled(!seekable || duration <= 0)
-                #endif
                 Text(time(duration)).monospacedDigit()
                 Button(fillsViewport ? "Fit Video" : "Fill Screen",
                        systemImage: fillsViewport ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
                     toggleFill()
                 }
-                #if !os(tvOS)
                 .labelStyle(.iconOnly)
                 .help(fillsViewport ? "Fit Video" : "Fill Screen")
-                #endif
             }
             .font(.callout)
             .padding(.horizontal, 16).padding(.bottom, 10)
             HStack {
                 if audioTracks.count > 1 {
                     Picker("Audio", selection: Binding(get: { selectedAudio }, set: {
-                        player.currentAudioTrackIndex = $0; selectedAudio = $0
+                        selectAudioManually($0)
                     })) {
                         ForEach(audioTracks) { Text($0.name).tag($0.id) }
                     }
@@ -128,6 +293,7 @@ struct NativeVideoPlayer: View {
             .font(.callout).padding(.horizontal, 16).padding(.bottom, 8)
         }
     }
+    #endif
 
     private func toggleFill() {
         let fill = !fillsViewport
@@ -218,6 +384,7 @@ struct NativeVideoPlayer: View {
                 current = 0
                 subtitleDefaultApplied = false
                 subtitleCount = -1
+                audioSelectionIsFinal = false
             }
             player.play()
         }
@@ -228,25 +395,50 @@ struct NativeVideoPlayer: View {
         if let httpReferer, ["https", "http"].contains(httpReferer.scheme) {
             media.addOption(":http-referrer=" + httpReferer.absoluteString)
         }
-        if let language = preferredAudioLanguage, AudioLanguage(rawValue: language) != nil {
-            media.addOption(":audio-language=" + language)
+        if preferredAudioLanguage != .all {
+            media.addOption(":audio-language=" + preferredAudioLanguage.rawValue)
         }
         return media
     }
     private func updateAudio() {
         let ids = player.audioTrackIndexes as? [NSNumber] ?? []
         let names = player.audioTrackNames as? [String] ?? []
-        audioTracks = ids.enumerated().compactMap { index, id in
+        let tracks: [SubtitleTrack] = ids.enumerated().compactMap { index, id in
             guard id.int32Value >= 0 else { return nil }
             return SubtitleTrack(id: id.int32Value, name: names.indices.contains(index) ? names[index] : "Audio \(index + 1)")
         }
-        if !audioDefaultApplied, !audioTracks.isEmpty {
-            if let language = preferredAudioLanguage,
-               let track = audioTracks.first(where: { AudioLanguage.codes($0.name).contains(language) }) {
-                player.currentAudioTrackIndex = track.id
-            }
-            audioDefaultApplied = true
+        if tracks != audioTracks { audioTracks = tracks }
+        applyPreferredAudio()
+        let current = player.currentAudioTrackIndex
+        if current != selectedAudio { selectedAudio = current }
+    }
+
+    private func applyPreferredAudio() {
+        guard !audioSelectionIsFinal, preferredAudioLanguage != .all, audioTracks.count > 1 else { return }
+
+        var languageTags: [Int32: String] = [:]
+        for metadata in player.media?.tracksInformation as? [[String: Any]] ?? [] {
+            guard metadata[VLCMediaTracksInformationType] as? String == VLCMediaTracksInformationTypeAudio,
+                  let id = metadata[VLCMediaTracksInformationId] as? NSNumber,
+                  let language = metadata[VLCMediaTracksInformationLanguage] as? String else { continue }
+            languageTags[id.int32Value] = language
         }
+        let matches = audioTracks.filter {
+            preferredAudioLanguage.matchesAudioTrack(languageTag: languageTags[$0.id], name: $0.name)
+        }
+        let currentTrack = player.currentAudioTrackIndex
+        if matches.contains(where: { $0.id == currentTrack }) {
+            audioSelectionIsFinal = true
+        } else if let match = matches.first {
+            player.currentAudioTrackIndex = match.id
+        }
+        // Streaming inputs can expose additional tracks after playback starts.
+        // Keep checking until VLC confirms a match or the viewer chooses a track.
+    }
+
+    private func selectAudioManually(_ track: Int32) {
+        audioSelectionIsFinal = true
+        player.currentAudioTrackIndex = track
         selectedAudio = player.currentAudioTrackIndex
     }
 

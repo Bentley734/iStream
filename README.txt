@@ -1,7 +1,7 @@
-iStream 0.2.7 development preview
+iStream 0.2.8 development preview
 
 A native Streamer replacement built with iPlex components.
-Targets macOS 14+, iOS/iPadOS 17+, and tvOS 17+.
+Targets macOS 14+, Windows with .NET Framework 4.8+, iOS/iPadOS 17+, and tvOS 17+.
 
 What's included:
 - 7Movies: Titan and Atlas streaming lanes.
@@ -68,6 +68,19 @@ streams can match more than one language. Subtitle-language metadata is
 not used as audio evidence. Tags are supplied by the provider and may be
 incomplete; actual track selection is available inside the player.
 
+Playback:
+Available Streams shows the highest reported quality first. Streams with
+unreported quality appear at the bottom. Settings → Playback has an opt-in
+setting to play the highest quality result automatically after checking
+sources. The audio-language filter applies before quality sorting.
+The player selects the preferred audio track if the video offers it.
+
+Windows:
+Extract the entire Windows ZIP and open iStream.exe. Keep Runtime beside
+the executable. It includes x86, x64, and ARM64 VideoLAN libraries. Native
+ARM64 requires .NET Framework 4.8.1. Settings links to GitHub Releases
+for manual updates.
+
 Build:
 1. Install Xcode and XcodeGen (brew install xcodegen).
 2. Run ./build.sh all, or ./build.sh macOS / iOS / tvOS.
@@ -76,6 +89,13 @@ Build:
    iOS/tvOS IPAs are unsigned: sign with your Apple identity before device
    installation, or configure signing in iStream.xcodeproj and run.
    There is no Developer ID notarization or App Store distribution setup.
+
+To build Windows, run python3 Windows/build.py --compiler <csc.exe or
+csc.dll> --references <.NET Framework 4.8 reference assemblies directory>.
+For csc.dll, the script calls dotnet (or DOTNET_HOST_PATH). The script
+downloads and verifies the pinned VideoLAN package if needed. Output goes
+to dist/. On Windows, run iStream.exe --smoke-test [path to a local video]
+to check app initialization, settings, quality ordering, and VLC.
 
 Tests (from this directory):
 for test in ProviderSmoke WebsiteSmoke PreferencesSmoke PlexSmoke AggregationSmoke DownloadAndUpdateSmoke; do

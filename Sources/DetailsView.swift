@@ -11,6 +11,7 @@ struct DetailsView: View {
     @MusicAppearance private var appearance
     @AppStorage("iStreamAudioLanguage") private var audioLanguage = AudioLanguage.all
     @AppStorage("iStreamIncludeUnknownAudio") private var includeUnknown = false
+    @AppStorage(PlaybackQuality.autoPlayPreferenceKey) private var autoPlayHighestQuality = false
     let initial: Media
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadStore
@@ -22,6 +23,7 @@ struct DetailsView: View {
     @State private var error: String?
     @State private var loading = true
     @State private var playback: Playback?
+    @State private var startedPlayback = Set<String>()
     @State private var revision = 0
     @State private var showSourceStatus = false
     #if os(tvOS)
@@ -40,7 +42,9 @@ struct DetailsView: View {
     var media: Media { detail ?? initial }
     var episode: Episode? { media.episodes.first { $0.id == selectedEpisode } }
     var requestKey: String { "\(plex.stateKey)|\(detailLoaded)|\(media.tmdbID ?? 0)|\(library.websites.filter(\.enabled).map(\.id).joined())|\(selectedEpisode ?? "movie")|\(revision)|\(library.addons.filter(\.enabled).map(\.id).joined())" }
-    var visibleStreams: [Stream] { report.streams.filter { audioLanguage.matches($0, includeUnknown: includeUnknown) } }
+    var visibleStreams: [Stream] {
+        PlaybackQuality.ordered(report.streams.filter { audioLanguage.matches($0, includeUnknown: includeUnknown) })
+    }
     var body: some View {
         detailLayout
         .task {
@@ -119,7 +123,7 @@ struct DetailsView: View {
         ForEach(visibleStreams) { stream in
             HStack(spacing: 12) {
             Button {
-                playback = Playback(media: media, episode: episode, stream: stream)
+                startPlayback(with: stream)
             } label: {
                 HStack(spacing: 16) {
                     Image(systemName: "play.circle.fill").font(.title)
@@ -326,6 +330,11 @@ struct DetailsView: View {
             }
         }
     }
+    private func startPlayback(with stream: Stream) {
+        startedPlayback.insert(episode?.id ?? media.key)
+        playback = Playback(media: media, episode: episode, stream: stream)
+    }
+
     private func loadStreams() async {
         guard detailLoaded, media.type != "series" || episode != nil else { return }
         loading = true; error = nil; report = StreamReport()
@@ -336,6 +345,10 @@ struct DetailsView: View {
             }
             try Task.checkCancellation()
             loading = false
+            if autoPlayHighestQuality, playback == nil, !startedPlayback.contains(episode?.id ?? media.key),
+               let stream = visibleStreams.first {
+                startPlayback(with: stream)
+            }
         } catch {
             guard !Task.isCancelled else { return }
             self.error = error.localizedDescription; loading = false
@@ -354,6 +367,17 @@ struct PlaybackView: View {
     @State private var presentation = MacVideoPresentation()
     #endif
     var body: some View {
+        #if os(tvOS)
+        Group {
+            if failed {
+                failureMessage
+                    .onExitCommand { dismiss() }
+            } else {
+                player.id(retry)
+            }
+        }
+        .background { Color.black.ignoresSafeArea() }
+        #else
         VStack(spacing: 0) {
             HStack {
                 Button("Close", systemImage: "xmark") { dismiss() }
@@ -367,24 +391,29 @@ struct PlaybackView: View {
                 #endif
             }.padding()
             if failed {
-                VStack(spacing: 18) {
-                    Text("This stream could not be played.").font(.title2)
-                    Text("Try another source or retry this stream.").foregroundStyle(.secondary)
-                    Button("Retry") { retry = UUID(); failed = false }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                failureMessage
             } else {
                 player.id(retry)
             }
         }
         .background { Color.black.ignoresSafeArea() }
-        #if os(tvOS)
-        .onExitCommand { dismiss() }
-        #endif
         #if os(macOS)
         .frame(minWidth: 820, minHeight: 540)
         .onDisappear { presentation.end() }
         #endif
+        #endif
     }
+    private var failureMessage: some View {
+        VStack(spacing: 18) {
+            Text("This stream could not be played.").font(.title2)
+            Text("Try another source or retry this stream.").foregroundStyle(.secondary)
+            Button("Retry") { retry = UUID(); failed = false }
+            #if os(tvOS)
+            Button("Close") { dismiss() }
+            #endif
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     private var player: some View {
         NativeVideoPlayer(url: playback.stream.url,
                           startAt: library.record(playback.media, episode: playback.episode).flatMap { $0.completed ? nil : $0.seconds } ?? 0,
@@ -392,7 +421,8 @@ struct PlaybackView: View {
                           progress: { seconds, completed in
                               library.update(playback.media, episode: playback.episode, seconds: seconds, completed: completed)
                           }, fallback: nil, onFailure: { failed = true },
-                          preferredAudioLanguage: audioLanguage == .all ? nil : audioLanguage.rawValue, httpReferer: playback.stream.referer)
+                          preferredAudioLanguage: audioLanguage, httpReferer: playback.stream.referer,
+                          playbackTitle: playback.media.title)
         #if os(macOS)
         .environment(\.macVideoPresentation, presentation)
         #endif

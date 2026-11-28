@@ -120,16 +120,42 @@ struct AddonProvider: MediaProvider {
                      prefixes: json["idPrefixes"] as? [String], supportsStreams: true)
     }
     func catalog(type: String, query: String) async throws -> [Media] {
-        var path = ["catalog", type, "top"]
-        if query.isEmpty { path[2] += ".json" }
-        else {
-            // Encode the search value separately from the add-on extra syntax.
-            let value = query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-            let base = HTTPClient.endpoint(metadata, path).absoluteString
-            guard let url = URL(string: base + "/search=" + value + ".json") else { throw SourceError.invalidURL }
-            return try await loadCatalog(url)
+        try await catalog(type: type, query: query, movieCategory: .all)
+    }
+
+    func catalog(type: String, query: String, movieCategory: MovieCategory) async throws -> [Media] {
+        let base = HTTPClient.endpoint(metadata, ["catalog", type, "top"])
+        let category = type == "movie" && query.isEmpty ? movieCategory : .all
+        if category == .christmas { return try await christmasMovies() }
+
+        let extra = query.isEmpty ? category.genre.map { ("genre", $0) } : ("search", query)
+        guard let (name, value) = extra else {
+            return try await loadCatalog(base.appendingPathExtension("json"))
         }
-        return try await loadCatalog(HTTPClient.endpoint(metadata, path))
+        // Encode the value separately from the add-on extra syntax.
+        guard let encoded = value.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
+              let url = URL(string: base.absoluteString + "/\(name)=\(encoded).json") else { throw SourceError.invalidURL }
+        return try await loadCatalog(url)
+    }
+
+    private func christmasMovies() async throws -> [Media] {
+        let ids = MovieCategory.christmasMovieIDs
+        let movies = await withTaskGroup(of: Media?.self, returning: [String: Media].self) { group in
+            for id in ids {
+                group.addTask {
+                    let item = Media(id: id, provider: "addons", type: "movie", title: "")
+                    return try? await details(item)
+                }
+            }
+            var result: [String: Media] = [:]
+            for await movie in group {
+                if let movie { result[movie.id] = movie }
+            }
+            return result
+        }
+        try Task.checkCancellation()
+        guard !movies.isEmpty else { throw SourceError.invalidResponse }
+        return ids.compactMap { movies[$0] }
     }
     private func loadCatalog(_ url: URL) async throws -> [Media] {
         let json = try await http.json(url)

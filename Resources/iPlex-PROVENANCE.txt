@@ -32,3 +32,9 @@ https://developer.plex.tv/pms/
 https://github.com/Stremio/stremio-addon-sdk
 FMHY directory: https://fmhy.net/video
 Inspected November 27, 2026. Endpoints may change independently of the app.
+
+
+Windows port: Windows/NativeVideoRuntime.cs uses the libVLC bindings from
+iPlex Windows/NativeVideo.cs. Windows/VideoWindowPresentation.cs adapts
+iPlex fullscreen and floating window handling. The Windows build uses
+the matching pinned VideoLAN 3.0.24 package with a portable Runtime folder.

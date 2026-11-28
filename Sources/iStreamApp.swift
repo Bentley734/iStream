@@ -223,6 +223,8 @@ struct PosterView: View {
 struct CatalogView: View {
     @EnvironmentObject private var plex: PlexStore
     @AppStorage private var catalogOrigin: String
+    @AppStorage("iStreamMovieCategory") private var movieCategory = MovieCategory.all
+    @AppStorage(MovieCategory.visibilityPreferenceKey) private var showMovieCategories = true
     @MusicAppearance private var appearance
     let section: Section
     @EnvironmentObject private var library: LibraryStore
@@ -248,10 +250,22 @@ struct CatalogView: View {
         } else { return items }
         return query.isEmpty ? list : list.filter { $0.title.localizedCaseInsensitiveContains(query) }
     }
+    private var hasMovieCategories: Bool { showMovieCategories && section == .movies && catalogOrigin == "discover" }
+    private var activeCategory: MovieCategory { hasMovieCategories && query.isEmpty ? movieCategory : .all }
+    private var searchPrompt: String { hasMovieCategories ? "Search all movies" : "Search " + section.rawValue }
+
+    private var categoryPicker: some View {
+        Picker("Movie Category", selection: $movieCategory) {
+            ForEach(MovieCategory.allCases) { category in Text(category.rawValue).tag(category) }
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("movie.category")
+    }
+
     var body: some View {
         catalog
             .onChange(of: plex.linked) { _, linked in if !linked && catalogOrigin == "plex" { catalogOrigin = "discover" } }
-            .task(id: "\(section.rawValue)|\(query)|\(revision)|\(catalogOrigin)|\(plex.stateKey)") { await load() }
+            .task(id: "\(section.rawValue)|\(query)|\(revision)|\(catalogOrigin)|\(activeCategory.rawValue)|\(plex.stateKey)") { await load() }
     }
 
     private var catalog: some View {
@@ -259,7 +273,7 @@ struct CatalogView: View {
         VStack(alignment: .leading, spacing: 20) {
             Text(section.rawValue).font(.system(size: 56, weight: .bold)).accessibilityAddTraits(.isHeader)
             HStack(spacing: 18) {
-                TextField("Search " + section.rawValue, text: $query)
+                TextField(searchPrompt, text: $query)
                     .accessibilityIdentifier("tv.catalog.search")
                 if !local {
                     Picker("Catalog", selection: $catalogOrigin) {
@@ -268,6 +282,7 @@ struct CatalogView: View {
                     }
                     .pickerStyle(.menu)
                 }
+                if hasMovieCategories && query.isEmpty { categoryPicker }
             }
             .focusSection()
             GeometryReader { viewport in
@@ -308,6 +323,13 @@ struct CatalogView: View {
                     }
                     Spacer(minLength: 0)
                 }.padding(.top, 6)
+                if !local {
+                    Picker("Catalog", selection: $catalogOrigin) {
+                        Text("Discover").tag("discover")
+                        Text("Plex Library").tag("plex")
+                    }.pickerStyle(.segmented)
+                }
+                if hasMovieCategories && query.isEmpty { categoryPicker }
                 if loading { ProgressView("Loading titles…").frame(maxWidth: .infinity).padding(40) }
                 if let error {
                     VStack(spacing: 14) {
@@ -319,12 +341,6 @@ struct CatalogView: View {
                     ContentUnavailableView("No titles yet", systemImage: section.icon,
                                            description: Text(local ? "Titles you save or start watching appear here." : "Try another search."))
                 }
-                if !local {
-                    Picker("Catalog", selection: $catalogOrigin) {
-                        Text("Discover").tag("discover")
-                        Text("Plex Library").tag("plex")
-                    }.pickerStyle(.segmented)
-                }
                 posterGrid(availableWidth: max(1, viewport.size.width - 56))
                 if hasMore {
                     Button(loadingMore ? "Loading…" : "Load More") { Task { await loadMore() } }.disabled(loadingMore || loading)
@@ -335,7 +351,7 @@ struct CatalogView: View {
         }
         .streamPageBackground()
         .navigationTitle(section.rawValue)
-        .searchable(text: $query, prompt: "Search \(section.rawValue)")
+        .searchable(text: $query, prompt: searchPrompt)
         #endif
     }
     private func posterGrid(availableWidth: CGFloat) -> some View {
@@ -374,8 +390,13 @@ struct CatalogView: View {
         loading = true; error = nil; items = []; hasMore = false; loadingMore = false
         do {
             if !query.isEmpty { try await Task.sleep(for: .milliseconds(350)) }
-            let provider: any MediaProvider = catalogOrigin == "plex" ? PlexProvider(client: plex.client, selection: plex.selection) : library.provider
-            let result = try await provider.catalog(type: section == .series ? "series" : "movie", query: query)
+            let type = section == .series ? "series" : "movie"
+            let result: [Media]
+            if catalogOrigin == "plex" {
+                result = try await plex.client.catalog(selection: plex.selection, type: type, query: query)
+            } else {
+                result = try await library.provider.catalog(type: type, query: query, movieCategory: activeCategory)
+            }
             try Task.checkCancellation()
             guard generation == catalogGeneration else { return }
             items = result; hasMore = catalogOrigin == "plex" && result.count >= 100; loading = false

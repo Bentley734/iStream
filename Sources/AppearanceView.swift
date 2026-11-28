@@ -9,11 +9,23 @@ struct AppearanceView: View {
     @AppStorage(LiquidGlassColor.textKey) private var text = ""
     @AppStorage(PageTransitionStyle.preferenceKey) private var transition = PageTransitionStyle.zoom
     @AppStorage(glassHoverPreferenceKey) private var hover = true
+    @AppStorage(PlaybackQuality.autoPlayPreferenceKey) private var autoPlayHighestQuality = false
+    @AppStorage(MovieCategory.visibilityPreferenceKey) private var showMovieCategories = true
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 #if os(tvOS)
                 Text("Settings").font(.system(size: 56, weight: .bold)).accessibilityAddTraits(.isHeader)
+                #endif
+                GlassPanel(title: "Movies") {
+                    Toggle("Show Movie Categories", isOn: $showMovieCategories)
+                        .accessibilityIdentifier("settings.movieCategories")
+                }
+                GlassPanel(title: "Playback") {
+                    Toggle("Automatically Play the Highest Quality Source", isOn: $autoPlayHighestQuality)
+                }
+                #if os(tvOS)
                 TVAppIconView()
                 #endif
                 VStack(alignment: .leading, spacing: 20) {

@@ -4,6 +4,23 @@ import Foundation
 struct PreferencesSmoke {
     static func main() async throws {
         let unknown = Stream(id: "unknown", name: "Fixture", detail: "", url: URL(string: "https://example.com/unknown.m3u8")!)
+        precondition(AudioLanguage.es.matchesAudioTrack(languageTag: "es-MX", name: "Track 2"))
+        precondition(AudioLanguage.fr.matchesAudioTrack(languageTag: "fre", name: "Track 3"))
+        precondition(AudioLanguage.es.matchesAudioTrack(languageTag: "und", name: "Track 2 - [Spanish]"))
+        precondition(AudioLanguage.pt.matchesAudioTrack(languageTag: nil, name: "pt_BR"))
+        precondition(!AudioLanguage.en.matchesAudioTrack(languageTag: "jpn", name: "[English]"))
+        precondition(!AudioLanguage.it.matchesAudioTrack(languageTag: nil, name: "Make it happen"))
+        precondition(!AudioLanguage.es.matchesAudioTrack(languageTag: nil, name: "French / Spanish"))
+        precondition(!AudioLanguage.all.matchesAudioTrack(languageTag: "eng", name: "English"))
+        let qualityURL = URL(string: "https://example.com/video.m3u8")!
+        let hevc = Stream(id: "full", name: "Plex", detail: "1080p · HEVC", url: qualityURL, priority: -1)
+        let fourK = Stream(id: "4k", name: "Test", detail: "HLS · 4K UHD", url: qualityURL, priority: 2)
+        let other1080 = Stream(id: "fhd", name: "Test", detail: "FHD", url: qualityURL)
+        let unknown = Stream(id: "auto", name: "Test", detail: "Auto", url: qualityURL, priority: -2)
+        precondition(PlaybackQuality.ordered([hevc, fourK, unknown]).map(\.id) == ["4k", "full", "auto"])
+        precondition(PlaybackQuality.ordered([other1080, unknown, hevc]).map(\.id) == ["full", "fhd", "auto"])
+        precondition(PlaybackQuality.ordered([unknown]).first?.id == "auto")
+        precondition(PlaybackQuality.ordered([]).isEmpty)
         let english = Stream(id: "en", name: "Fixture", detail: "", url: URL(string: "https://example.com/en.m3u8")!, audioLanguages: ["en"])
         let hindi = Stream(id: "hi", name: "Fixture", detail: "", url: URL(string: "https://example.com/hi.m3u8")!, audioLanguages: ["hi"])
         precondition(!AudioLanguage.en.matches(unknown))

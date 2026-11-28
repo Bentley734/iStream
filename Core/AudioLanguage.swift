@@ -81,6 +81,32 @@ enum AudioLanguage: String, CaseIterable, Identifiable, Sendable {
             .flatMap { codes(item[$0]) }
         return Array(Set(explicit + fromAudioLabels(labels))).sorted()
     }
+    func matchesAudioTrack(languageTag: String?, name: String) -> Bool {
+        guard self != .all else { return false }
+        if let taggedLanguage = Self.trackLanguage(for: languageTag) {
+            return taggedLanguage == self
+        }
+        if let namedLanguage = Self.trackLanguage(for: name) {
+            return namedLanguage == self
+        }
+        // VLC also exposes descriptive names such as "Track 2 - [Spanish]".
+        // A short code buried in a name can be an unrelated word.
+        let words = Set(name.lowercased().components(separatedBy: .letters.inverted))
+        let languages = Self.allCases.filter { language in
+            language.aliases.contains { $0.count >= 3 && words.contains($0) }
+        }
+        return languages == [self]
+    }
+
+    private static func trackLanguage(for value: String?) -> Self? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return nil }
+        let primary = value.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init)
+        return allCases.first { language in
+            language.aliases.contains(value) ||
+                (primary.map { $0.count <= 3 && language.aliases.contains($0) } ?? false)
+        }
+    }
+
     func matches(_ stream: Stream, includeUnknown: Bool = false) -> Bool {
         self == .all || stream.audioLanguages.contains(rawValue) || (includeUnknown && stream.audioLanguages.isEmpty)
     }
