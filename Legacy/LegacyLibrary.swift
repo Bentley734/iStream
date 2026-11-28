@@ -2,10 +2,10 @@ import SwiftUI
 
 struct LegacyLibrary: View {
     let open: (Media) -> Void
+    let play: (LegacyPlayback) -> Void
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadStore
     @State private var shelf = Shelf.watchlist
-    @State private var playback: LegacyPlayback?
     @State private var removing: DownloadedVideo?
 
     private enum Shelf: String, CaseIterable, Identifiable {
@@ -43,7 +43,6 @@ struct LegacyLibrary: View {
         }
         .frame(maxWidth: 720)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .fullScreenCover(item: $playback) { LegacyPlayer(playback: $0).environmentObject(library) }
         .alert(item: $removing) { record in
             Alert(title: Text("Delete download?"), message: Text(record.title),
                   primaryButton: .destructive(Text("Delete")) { downloads.delete(record) }, secondaryButton: .cancel())
@@ -70,7 +69,7 @@ struct LegacyLibrary: View {
                         }
                         ForEach(downloads.completed) { record in
                             HStack(spacing: 8) {
-                                Button(action: { play(record) }) {
+                                Button(action: { playDownload(record) }) {
                                     row(record.media, title: record.title, detail: record.source)
                                 }.buttonStyle(PlainButtonStyle())
                                 Button(action: { removing = record }) { LegacyIcon(symbol: "trash") }
@@ -83,14 +82,14 @@ struct LegacyLibrary: View {
         }
     }
 
-    private func play(_ record: DownloadedVideo) {
+    private func playDownload(_ record: DownloadedVideo) {
         guard let url = downloads.file(for: record) else {
             downloads.failure = "This download is missing. Remove it and download it again."
             return
         }
         let file = Stream(id: record.id.uuidString, name: "Downloaded video", detail: record.source, url: url,
                           audioLanguages: record.audioLanguages ?? [])
-        playback = LegacyPlayback(media: record.media, episode: record.episode, streams: [file])
+        play(LegacyPlayback(media: record.media, episode: record.episode, streams: [file]))
     }
 
     private func row(_ media: Media, title: String, detail: String) -> some View {
@@ -103,6 +102,7 @@ struct LegacyLibrary: View {
             Spacer()
             Image(systemName: "chevron.right").foregroundColor(LegacyTheme.muted)
         }.padding(10).background(LegacyTheme.panel).cornerRadius(13)
+            .contentShape(Rectangle())
     }
 }
 

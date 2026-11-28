@@ -27,6 +27,8 @@ enum MovieCategory: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
+    var label: String { self == .christmas ? "Holiday" : rawValue }
+
     var genre: String? {
         switch self {
         case .all, .christmas: nil

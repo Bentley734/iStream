@@ -258,7 +258,7 @@ struct CatalogView: View {
 
     private var categoryPicker: some View {
         Picker("Movie Category", selection: $movieCategory) {
-            ForEach(MovieCategory.allCases) { category in Text(category.rawValue).tag(category) }
+            ForEach(MovieCategory.allCases) { category in Text(category.label).tag(category) }
         }
         .pickerStyle(.menu)
         .accessibilityIdentifier("movie.category")

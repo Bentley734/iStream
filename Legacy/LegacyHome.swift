@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct LegacyHome: View {
     @EnvironmentObject private var library: LibraryStore
@@ -14,6 +15,7 @@ struct LegacyHome: View {
     @State private var failure: String?
     @State private var loadingTask: Task<Void, Never>?
     @State private var detail: Media?
+    @State private var playback: LegacyPlayback?
     @State private var showSettings = false
     @State private var more = false
     @State private var page = 1
@@ -23,23 +25,51 @@ struct LegacyHome: View {
             LegacyBackdrop()
             VStack(spacing: 0) {
                 masthead
-                if tab == .library {
-                    LegacyLibrary { detail = $0 }
-                } else { catalog }
-                navigation
+                TabView(selection: $tab) {
+                    ForEach(LegacyTab.allCases) { destination in
+                        Group {
+                            if destination == .library {
+                                LegacyLibrary(open: openDetails, play: showPlayer)
+                            } else if destination == tab {
+                                catalog
+                            } else {
+                                Color.clear
+                            }
+                        }
+                        .tabItem { Label(destination.rawValue, systemImage: destination.symbol) }
+                        .tag(destination)
+                    }
+                }
+            }
+            .opacity(detail == nil && playback == nil ? 1 : 0)
+            .allowsHitTesting(detail == nil && playback == nil)
+            .accessibilityHidden(detail != nil || playback != nil)
+
+            if let detail {
+                LegacyDetails(initial: detail, onBack: { self.detail = nil }, play: showPlayer)
+                    .id(detail.key)
+                    .opacity(playback == nil ? 1 : 0)
+                    .allowsHitTesting(playback == nil)
+                    .accessibilityHidden(playback != nil)
+            }
+
+            if let playback {
+                LegacyPlayer(playback: playback, onClose: { self.playback = nil })
+                    .id(playback.id)
             }
         }
         .foregroundColor(LegacyTheme.ink)
         .accentColor(LegacyTheme.accent)
         .onAppear { refresh() }
+        .onChange(of: tab) { _ in
+            search = ""
+            refresh()
+        }
         .onChange(of: search) { _ in refresh(debounce: true) }
         .onChange(of: category) { _ in refresh() }
         .onChange(of: showCategories) { _ in refresh() }
         .onChange(of: usePlex) { _ in refresh() }
         .onChange(of: plex.stateKey) { _ in if usePlex { refresh() } }
-        .fullScreenCover(item: $detail) { media in
-            LegacyDetails(initial: media).environmentObject(library).environmentObject(plex).environmentObject(downloads)
-        }
         .sheet(isPresented: $showSettings) { LegacySettings().environmentObject(library).environmentObject(plex) }
     }
 
@@ -77,9 +107,9 @@ struct LegacyHome: View {
                     if tab == .movies && !usePlex && showCategories && search.isEmpty {
                         Menu {
                             ForEach(MovieCategory.allCases) { option in
-                                Button(option.rawValue) { category = option }
+                                Button(option.label) { category = option }
                             }
-                        } label: { LegacyActionLabel(title: category.rawValue, symbol: "line.horizontal.3.decrease") }
+                        } label: { LegacyActionLabel(title: category.label, symbol: "line.horizontal.3.decrease") }
                     }
                 }
                 if !search.isEmpty || results.isEmpty { status }
@@ -143,7 +173,7 @@ struct LegacyHome: View {
     }
 
     private func feature(_ media: Media) -> some View {
-        Button(action: { detail = media }) {
+        Button(action: { openDetails(media) }) {
             ZStack(alignment: .bottomLeading) {
                 LegacyArtwork(media: media, backdrop: true)
                 LinearGradient(gradient: Gradient(colors: [.clear, LegacyTheme.background.opacity(0.32), LegacyTheme.background]),
@@ -162,12 +192,16 @@ struct LegacyHome: View {
             }
             .frame(height: 248)
             .clipShape(RoundedRectangle(cornerRadius: 19))
-            .overlay(RoundedRectangle(cornerRadius: 19).stroke(LegacyTheme.outline))
-        }.buttonStyle(PlainButtonStyle()).accessibilityIdentifier("legacy.feature")
+            .overlay(RoundedRectangle(cornerRadius: 19).stroke(LegacyTheme.outline).allowsHitTesting(false))
+            .contentShape(RoundedRectangle(cornerRadius: 19))
+        }
+        .buttonStyle(PlainButtonStyle())
+        .accessibilityLabel(media.title)
+        .accessibilityIdentifier("legacy.feature")
     }
 
     private func poster(_ media: Media) -> some View {
-        Button(action: { detail = media }) {
+        Button(action: { openDetails(media) }) {
             VStack(alignment: .leading, spacing: 8) {
                 Color.clear.aspectRatio(2 / 3, contentMode: .fit)
                     .overlay(LegacyArtwork(media: media))
@@ -178,37 +212,20 @@ struct LegacyHome: View {
                     Text(media.year).font(.caption).foregroundColor(LegacyTheme.muted)
                 }
             }
-        }.buttonStyle(PlainButtonStyle())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+        .accessibilityLabel(media.title)
+        .accessibilityIdentifier("legacy.poster")
     }
 
-    private var navigation: some View {
-        HStack(spacing: 0) {
-            ForEach(LegacyTab.allCases) { destination in
-                Button {
-                    guard tab != destination else { return }
-                    loadingTask?.cancel()
-                    tab = destination
-                    search = ""
-                    refresh()
-                } label: {
-                    VStack(spacing: 5) {
-                        Image(systemName: destination.symbol).font(.system(size: 18, weight: .medium))
-                        Text(destination.rawValue).font(.system(size: 11, weight: .semibold))
-                    }
-                    .foregroundColor(tab == destination ? LegacyTheme.accent : LegacyTheme.muted)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 52)
-                    .background(tab == destination ? LegacyTheme.accent.opacity(0.09) : .clear)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-                .buttonStyle(PlainButtonStyle())
-                .accessibilityAddTraits(tab == destination ? .isSelected : [])
-                .accessibilityIdentifier("legacy.tab." + destination.rawValue)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .background(LegacyTheme.background.shadow(color: .black.opacity(0.35), radius: 10, x: 0, y: -4))
+    private func openDetails(_ media: Media) {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        detail = media
+    }
+
+    private func showPlayer(_ playback: LegacyPlayback) {
+        self.playback = playback
     }
 
     private func refresh(debounce: Bool = false) {

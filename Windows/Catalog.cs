@@ -12,7 +12,8 @@ namespace IStream.Windows
     internal sealed class Catalog
     {
         const string Metadata = "https://v3-cinemeta.strem.io";
-        internal static readonly string[] Categories = { "All Movies", "Christmas Movies", "Action", "Adventure", "Animation",
+        internal const string Holiday = "Holiday";
+        internal static readonly string[] Categories = { "All Movies", Holiday, "Action", "Adventure", "Animation",
             "Biography", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery",
             "Romance", "Sci-Fi", "Sport", "Thriller", "War", "Western" };
         static readonly string[] Christmas = { "tt0099785", "tt0319343", "tt4729430", "tt2709692", "tt0097958", "tt0038650",
@@ -21,11 +22,17 @@ namespace IStream.Windows
 
         internal Catalog(Network network) { this.network = network; }
 
+        internal static string CategoryLabel(string stored)
+        {
+            if (stored == "Christmas Movies") return Holiday;
+            return Categories.Contains(stored) ? stored : "All Movies";
+        }
+
         internal async Task<Title[]> Browse(string type, string query, string category, CancellationToken cancellation)
         {
             var address = Metadata + "/catalog/" + type + "/top";
             if (!String.IsNullOrWhiteSpace(query)) address += "/search=" + Escape(query.Trim());
-            else if (type == "movie" && category == "Christmas Movies")
+            else if (type == "movie" && category == Holiday)
             {
                 var items = await Task.WhenAll(Christmas.Select(async id =>
                 {
@@ -33,7 +40,7 @@ namespace IStream.Windows
                     catch (Exception) when (!cancellation.IsCancellationRequested) { return null; }
                 }));
                 cancellation.ThrowIfCancellationRequested();
-                if (items.All(item => item == null)) throw new IOException("The Christmas collection could not be loaded.");
+                if (items.All(item => item == null)) throw new IOException("The holiday collection could not be loaded.");
                 return items.Where(item => item != null).ToArray();
             }
             else if (type == "movie" && category != "All Movies" && Categories.Contains(category))

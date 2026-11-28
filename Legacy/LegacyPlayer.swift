@@ -1,6 +1,7 @@
 import Combine
 import MobileVLCKit
 import SwiftUI
+import UIKit
 
 struct LegacyPlayback: Identifiable {
     let id = UUID()
@@ -11,17 +12,36 @@ struct LegacyPlayback: Identifiable {
 
 struct LegacyPlayer: View {
     let playback: LegacyPlayback
-    @Environment(\.presentationMode) private var presentation
+    let onClose: () -> Void
     @EnvironmentObject private var library: LibraryStore
     @AppStorage("iStreamAudioLanguage") private var language = AudioLanguage.all
     @StateObject private var player = LegacyPlaybackState()
+    @State private var lastActivity = ProcessInfo.processInfo.systemUptime
+    @State private var trackMenu: TrackMenu?
+    @GestureState private var touchingSlider = false
     private let ticks = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
+
+    private enum TrackMenu: String, Identifiable {
+        case audio = "Audio tracks", subtitles = "Subtitles"
+        var id: Self { self }
+    }
 
     var body: some View {
         ZStack {
             Color.black.edgesIgnoringSafeArea(.all)
             LegacyVideoSurface(player: player.engine, fill: player.fill).edgesIgnoringSafeArea(.all)
-                .onTapGesture { player.controls.toggle() }
+                .allowsHitTesting(false)
+            if player.ready && !player.failed {
+                Button(action: toggleControls) {
+                    Color.clear
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PlainButtonStyle())
+                .accessibilityLabel("Show playback controls")
+                .accessibilityHidden(player.controls)
+                .edgesIgnoringSafeArea(.all)
+            }
             if player.controls || player.failed || !player.ready {
                 VStack(spacing: 12) {
                     header
@@ -36,7 +56,17 @@ struct LegacyPlayer: View {
                 }
                 .padding(16)
                 .background(LinearGradient(gradient: Gradient(colors: [.black.opacity(0.75), .clear, .black.opacity(0.83)]),
-                                           startPoint: .top, endPoint: .bottom).edgesIgnoringSafeArea(.all))
+                                           startPoint: .top, endPoint: .bottom)
+                    .edgesIgnoringSafeArea(.all)
+                    .allowsHitTesting(false))
+                .allowsHitTesting(trackMenu == nil)
+                .accessibilityHidden(trackMenu != nil)
+            }
+            if let trackMenu {
+                Color.black.opacity(0.55).edgesIgnoringSafeArea(.all)
+                    .onTapGesture(perform: closeTrackMenu)
+                    .accessibilityHidden(true)
+                trackChoices(trackMenu)
             }
         }
         .foregroundColor(.white)
@@ -46,65 +76,130 @@ struct LegacyPlayer: View {
             player.open(playback.streams, preference: language, resume: record?.completed == false ? record?.seconds ?? 0 : 0)
         }
         .onDisappear { persist(); player.engine.stop(); player.engine.media = nil }
+        .onChange(of: player.ready) { _ in recordActivity() }
+        .onChange(of: trackMenu) { _ in recordActivity() }
+        .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in recordActivity() }
         .onReceive(ticks) { _ in
             if let completed = player.tick(preference: language) {
                 library.update(playback.media, episode: playback.episode, seconds: player.time, completed: completed)
             }
+            if player.controls, player.ready, !player.failed, !player.ended, !player.scrubbing, !touchingSlider,
+               trackMenu == nil, !UIAccessibility.isVoiceOverRunning, ProcessInfo.processInfo.systemUptime - lastActivity >= 3 {
+                player.controls = false
+            }
         }
+    }
+
+    private func recordActivity() {
+        lastActivity = ProcessInfo.processInfo.systemUptime
+    }
+
+    private func toggleControls() {
+        recordActivity()
+        player.controls.toggle()
+    }
+
+    private func trackChoices(_ menu: TrackMenu) -> some View {
+        let tracks = menu == .audio ? player.audio : [PlaybackTrack(id: -1, name: "Off")] + player.subtitles
+        let selected = menu == .audio ? player.engine.currentAudioTrackIndex : player.engine.currentVideoSubTitleIndex
+
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(menu.rawValue).font(.headline).accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(spacing: 4) {
+                    ForEach(tracks) { track in
+                        Button {
+                            if menu == .audio { player.selectAudio(track.id) }
+                            else { player.selectSubtitle(track.id) }
+                            closeTrackMenu()
+                        } label: {
+                            HStack {
+                                Text(track.name)
+                                Spacer()
+                                if selected == track.id { Image(systemName: "checkmark").foregroundColor(LegacyTheme.accent) }
+                            }
+                            .padding(10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        .accessibilityAddTraits(selected == track.id ? .isSelected : [])
+                    }
+                }
+            }
+            .frame(height: min(CGFloat(tracks.count) * 48, 240))
+            Button("Done", action: closeTrackMenu)
+        }
+        .padding(20)
+        .background(LegacyTheme.panel)
+        .cornerRadius(18)
+        .frame(maxWidth: 400)
+        .padding(24)
+    }
+
+    private func closeTrackMenu() {
+        trackMenu = nil
+        recordActivity()
     }
 
     private var header: some View {
         HStack {
-            Button(action: { persist(); presentation.wrappedValue.dismiss() }) { LegacyIcon(symbol: "xmark") }
+            Button(action: onClose) { LegacyIcon(symbol: "xmark") }
                 .accessibilityLabel("Close playback")
             VStack(alignment: .leading) {
                 Text(playback.media.title).font(.headline).lineLimit(2)
                 if let stream = player.active { Text(stream.name).font(.caption).foregroundColor(LegacyTheme.muted) }
             }
             Spacer()
-            Button(action: { player.controls = false }) { LegacyIcon(symbol: "chevron.up") }
-                .accessibilityLabel("Hide controls")
+            if player.ready && !player.failed {
+                Button(action: toggleControls) { LegacyIcon(symbol: "chevron.up") }
+                    .accessibilityLabel("Hide controls")
+            }
         }
         .buttonStyle(PlainButtonStyle())
     }
 
     private var transport: some View {
         HStack(spacing: 30) {
-            Button(action: { player.seek(player.time - 10) }) { Image(systemName: "gobackward.10") }
+            Button(action: { recordActivity(); player.seek(player.time - 10) }) { Image(systemName: "gobackward.10") }
                 .accessibilityLabel("Back ten seconds")
-            Button(action: { player.toggle() }) { Image(systemName: player.playing ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 58)) }
+            Button(action: { recordActivity(); player.toggle() }) { Image(systemName: player.playing ? "pause.circle.fill" : "play.circle.fill").font(.system(size: 58)) }
                 .accessibilityLabel(player.playing ? "Pause" : "Play")
-            Button(action: { player.seek(player.time + 10) }) { Image(systemName: "goforward.10") }
+            Button(action: { recordActivity(); player.seek(player.time + 10) }) { Image(systemName: "goforward.10") }
                 .accessibilityLabel("Forward ten seconds")
         }.font(.system(size: 26)).buttonStyle(PlainButtonStyle())
     }
 
     private var footer: some View {
         VStack(spacing: 7) {
-            Slider(value: Binding(get: { player.scrubbing ? player.scrub : player.time }, set: { player.scrub = $0 }),
-                   in: 0...max(1, player.length), onEditingChanged: { editing in
+            Slider(value: Binding(get: { player.scrubbing ? player.scrub : player.time }, set: {
+                player.scrub = $0
+                recordActivity()
+            }), in: 0...max(1, player.length), onEditingChanged: { editing in
+                recordActivity()
                 if editing { player.scrub = player.time }
                 player.scrubbing = editing
                 if !editing { player.seek(player.scrub) }
             })
-            .disabled(!player.engine.isSeekable).accessibilityLabel("Playback position")
+            .simultaneousGesture(DragGesture(minimumDistance: 0).updating($touchingSlider) { _, touched, _ in
+                touched = true
+            })
+            .onChange(of: touchingSlider) { _ in recordActivity() }
+            .disabled(!player.engine.isSeekable)
+            .accessibilityLabel("Playback position")
             HStack {
                 Text(clock(player.time)).font(.system(.caption, design: .monospaced))
                 Spacer()
                 Text(clock(player.length)).font(.system(.caption, design: .monospaced))
             }.font(.caption)
             HStack(spacing: 12) {
-                Menu {
-                    ForEach(player.audio) { track in Button(track.name) { player.selectAudio(track.id) } }
-                } label: { LegacyIcon(symbol: "waveform").accessibilityLabel("Audio tracks") }
-                .disabled(player.audio.isEmpty)
-                Menu {
-                    Button("Off") { player.selectSubtitle(-1) }
-                    ForEach(player.subtitles) { track in Button(track.name) { player.selectSubtitle(track.id) } }
-                } label: { LegacyIcon(symbol: "captions.bubble").accessibilityLabel("Subtitles") }
-                .disabled(player.subtitles.isEmpty)
+                Button(action: { trackMenu = .audio }) { LegacyIcon(symbol: "waveform") }
+                    .accessibilityLabel("Audio tracks")
+                    .disabled(player.audio.isEmpty)
+                Button(action: { trackMenu = .subtitles }) { LegacyIcon(symbol: "captions.bubble") }
+                    .accessibilityLabel("Subtitles")
+                    .disabled(player.subtitles.isEmpty)
                 Spacer()
-                Button(action: { player.fill.toggle() }) {
+                Button(action: { recordActivity(); player.fill.toggle() }) {
                     LegacyIcon(symbol: player.fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                 }.accessibilityLabel(player.fill ? "Fit video" : "Fill screen")
             }.buttonStyle(PlainButtonStyle())

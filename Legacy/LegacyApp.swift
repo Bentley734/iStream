@@ -136,6 +136,7 @@ struct LegacyArtwork: View {
             .frame(width: area.size.width, height: area.size.height)
             .clipped()
         }
+        .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear(perform: load)
         .onChange(of: key) { _ in load() }

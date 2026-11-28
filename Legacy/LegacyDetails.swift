@@ -2,7 +2,8 @@ import SwiftUI
 
 struct LegacyDetails: View {
     let initial: Media
-    @Environment(\.presentationMode) private var presentation
+    let onBack: () -> Void
+    let play: (LegacyPlayback) -> Void
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var downloads: DownloadStore
     @AppStorage("iStreamAudioLanguage") private var language = AudioLanguage.all
@@ -16,7 +17,6 @@ struct LegacyDetails: View {
     @State private var failedDetails = false
     @State private var error: String?
     @State private var report = StreamReport()
-    @State private var playback: LegacyPlayback?
     @State private var choosingEpisode = false
     @State private var attempted = Set<String>()
 
@@ -28,7 +28,7 @@ struct LegacyDetails: View {
             LegacyBackdrop()
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    Button(action: { presentation.wrappedValue.dismiss() }) {
+                    Button(action: onBack) {
                         LegacyActionLabel(title: "Back", symbol: "chevron.left")
                     }.buttonStyle(PlainButtonStyle()).accessibilityIdentifier("legacy.details.back")
                     cover
@@ -53,10 +53,7 @@ struct LegacyDetails: View {
         .foregroundColor(LegacyTheme.ink).accentColor(LegacyTheme.accent)
         .onAppear { if updated == nil { loadDetails() } }
         .onDisappear {
-            if playback == nil && !choosingEpisode { fetching?.cancel(); resolving?.cancel() }
-        }
-        .fullScreenCover(item: $playback) { item in
-            LegacyPlayer(playback: item).environmentObject(library)
+            if !choosingEpisode { fetching?.cancel(); resolving?.cancel() }
         }
         .sheet(isPresented: $choosingEpisode) {
             LegacyEpisodePicker(episodes: media.episodes) { selection in
@@ -76,6 +73,7 @@ struct LegacyDetails: View {
                 if !media.year.isEmpty { Text(media.year).font(.caption.bold()).foregroundColor(LegacyTheme.accent) }
                 Text(media.title).font(.largeTitle.weight(.bold)).lineLimit(3)
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("legacy.details.title")
                 Button(action: { library.toggleSaved(media) }) {
                     LegacyActionLabel(title: library.isSaved(media) ? "Saved" : "Watchlist",
                                       symbol: library.isSaved(media) ? "bookmark.fill" : "bookmark")
@@ -123,20 +121,26 @@ struct LegacyDetails: View {
                                 Text(audio.isEmpty ? "Audio language unknown" : audio.joined(separator: " · "))
                                     .font(.caption).foregroundColor(LegacyTheme.accent)
                             }
-                            Spacer()
                         }
-                        .padding(.vertical, 12).contentShape(Rectangle())
-                    }.buttonStyle(PlainButtonStyle())
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 12)
+                        .padding(.leading, 13)
+                        .padding(.trailing, stream.downloadableExtension == nil ? 13 : 0)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    .accessibilityIdentifier("legacy.stream.play")
                     if stream.downloadableExtension != nil {
                         let sourceID = DownloadedVideo.sourceID(media, episode: episode, stream: stream)
                         Button(action: { downloads.start(stream, media: media, episode: episode) }) {
                             LegacyIcon(symbol: downloads.completed.contains { $0.sourceID == sourceID } ? "checkmark" : "arrow.down")
                         }
-                        .buttonStyle(PlainButtonStyle()).accessibilityLabel("Download \(stream.name)")
+                        .buttonStyle(PlainButtonStyle())
+                        .padding(.trailing, 13)
+                        .accessibilityLabel("Download \(stream.name)")
                         .disabled(downloads.active.contains { $0.id == sourceID } || downloads.completed.contains { $0.sourceID == sourceID })
                     }
                 }
-                .padding(.horizontal, 13)
                 .background(LegacyTheme.panel)
                 .clipShape(RoundedRectangle(cornerRadius: 13))
             }
@@ -183,7 +187,7 @@ struct LegacyDetails: View {
 
     private func open(_ candidates: [Stream]) {
         attempted.insert(episode?.id ?? media.key)
-        playback = LegacyPlayback(media: media, episode: episode, streams: candidates)
+        play(LegacyPlayback(media: media, episode: episode, streams: candidates))
     }
 }
 

@@ -110,7 +110,7 @@ namespace IStream.Windows
             origin.Items.AddRange(new object[] { "Discover", "Plex Library" });
             origin.SelectedIndex = 0;
             category.Items.AddRange(Catalog.Categories);
-            category.SelectedItem = Catalog.Categories.Contains(library.Values.MovieCategory) ? library.Values.MovieCategory : "All Movies";
+            category.SelectedItem = Catalog.CategoryLabel(library.Values.MovieCategory);
             origin.SelectedIndexChanged += delegate { if (!updatingToolbar) QueueBrowse(false); };
             category.SelectedIndexChanged += delegate
             {
@@ -233,7 +233,7 @@ namespace IStream.Windows
             bool plexCatalog = !animeCatalog && origin.SelectedIndex == 1;
             string query = search.Text.Trim();
             category.Visible = type == "movie" && !plexCatalog && library.Values.ShowCategories && query.Length == 0;
-            string categoryName = category.Visible ? library.Values.MovieCategory : "All Movies";
+            string categoryName = category.Visible ? Catalog.CategoryLabel(library.Values.MovieCategory) : "All Movies";
             ClearBody();
             var content = MakeGrid();
             status.Text = "Loading titles…";
