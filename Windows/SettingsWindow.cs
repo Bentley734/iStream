@@ -33,8 +33,9 @@ namespace IStream.Windows
             Size = new Size(660, 700);
             MinimumSize = new Size(580, 480);
             StartPosition = FormStartPosition.CenterParent;
+            var shell = new GlassShell { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 1, Padding = new Padding(9) };
             var form = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown,
-                WrapContents = false, Padding = new Padding(22, 16, 20, 22) };
+                BackColor = Color.Transparent, WrapContents = false, Margin = Padding.Empty, Padding = new Padding(22, 16, 20, 22) };
             form.Controls.Add(Theme.Text("Playback", Theme.Heading));
             var audio = Theme.Combo("Preferred audio language", 260);
             audio.Items.AddRange(AudioPreferences.Choices);
@@ -159,7 +160,8 @@ namespace IStream.Windows
             form.Controls.Add(Theme.Text("iStream " + BuildInfo.Version));
             form.Controls.Add(Theme.Button("View GitHub Releases", () => OpenWeb("https://github.com/Bentley734/iStream/releases")));
             form.Controls.Add(Theme.Button("Done", Close));
-            Controls.Add(form);
+            shell.Controls.Add(form, 0, 0);
+            Controls.Add(shell);
             Shown += delegate { _ = RefreshPlex(); };
         }
 

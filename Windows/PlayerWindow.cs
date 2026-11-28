@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace IStream.Windows
@@ -15,23 +16,27 @@ namespace IStream.Windows
         readonly NativeVideoRuntime vlc;
         readonly VideoWindowPresentation presentation;
         readonly Panel surface = new Panel { Dock = DockStyle.Fill, BackColor = Color.Black };
-        readonly FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 68, Padding = new Padding(10, 8, 8, 2) };
+        readonly FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(12, 7, 8, 7), WrapContents = true };
         readonly TrackBar timeline = new TrackBar { Maximum = 1000, Width = 190, TickStyle = TickStyle.None, Enabled = false };
         readonly Label time = new Label { AutoSize = true, Padding = new Padding(4, 7, 4, 0) };
-        readonly ComboBox audio = new ComboBox { AccessibleName = "Audio tracks", DropDownStyle = ComboBoxStyle.DropDownList, Width = 168, Visible = false };
-        readonly ComboBox subtitles = new ComboBox { AccessibleName = "Subtitles", DropDownStyle = ComboBoxStyle.DropDownList, Width = 168, Visible = false };
+        readonly ComboBox audio = Theme.Combo("Audio tracks", 142);
+        readonly ComboBox subtitles = Theme.Combo("Subtitles", 142);
         readonly Button play, fill;
         readonly Timer poll = new Timer { Interval = 250 };
         IntPtr instance, player;
         long position, duration;
         bool scrubbing, ready, startedVideo, ended, resuming, audioChosen, subtitleChosen, filling;
         internal bool Failed { get; private set; }
+        internal bool PlaybackAdvanced => startedVideo && position >= 900;
+        bool compatible, releasing, allowClose, closeRequested;
         DateTime deadline, reportAt;
 
         internal PlayerWindow(PlaybackSource source, string title, string language, double resume, Action<double, bool> commit)
         {
             this.source = source; this.language = language; this.resume = resume; this.commit = commit;
             vlc = NativeVideoRuntime.Load();
+            compatible = vlc.IsWine;
             presentation = new VideoWindowPresentation(this);
             Text = title;
             Size = new Size(1160, 730);
@@ -41,13 +46,16 @@ namespace IStream.Windows
             ForeColor = Theme.Ink;
             Font = Theme.Body;
             controls.BackColor = Theme.Surface;
-            play = Theme.Button("Pause", Toggle);
+            audio.Visible = subtitles.Visible = false;
+            time.Text = "Opening video…";
+            play = Theme.Button("Play", Toggle);
+            ((GlassButton)play).Selected = true;
             fill = Theme.Button("Fill Screen", () => { filling = !filling; ApplyCrop(); });
             controls.Controls.AddRange(new Control[] {
                 Theme.Button("−10 s", () => Seek(position - 10000)), play, Theme.Button("+10 s", () => Seek(position + 10000)),
                 timeline, time, Theme.Button("Fullscreen", () => SetMode(presentation.Mode == VideoWindowMode.Fullscreen ?
                     VideoWindowMode.Inline : VideoWindowMode.Fullscreen)), fill,
-                Theme.Button("Picture in Picture", () => SetMode(VideoWindowMode.Floating)), audio, subtitles
+                Theme.Button("Mini Player", () => SetMode(VideoWindowMode.Floating)), audio, subtitles
             });
             Controls.Add(surface);
             Controls.Add(controls);
@@ -100,10 +108,7 @@ namespace IStream.Windows
                 if (instance == IntPtr.Zero) throw new InvalidOperationException();
                 player = vlc.Player(instance);
                 if (player == IntPtr.Zero) throw new InvalidOperationException();
-                var pointer = NativeVideoRuntime.Utf8(source.Url.AbsoluteUri);
-                IntPtr media;
-                try { media = vlc.Media(instance, pointer); }
-                finally { Marshal.FreeHGlobal(pointer); }
+                var media = vlc.OpenMedia(instance, source.Url);
                 if (media == IntPtr.Zero) throw new InvalidOperationException();
                 try
                 {
@@ -113,6 +118,8 @@ namespace IStream.Windows
                 }
                 finally { vlc.ReleaseMedia(media); }
                 vlc.Window(player, surface.Handle);
+                if (compatible) vlc.UseCompatibleVideoOutput(player);
+                if (filling) ApplyCrop();
                 if (vlc.Play(player) != 0) throw new InvalidOperationException();
                 deadline = DateTime.UtcNow.AddSeconds(30);
                 reportAt = DateTime.UtcNow.AddSeconds(5);
@@ -127,8 +134,13 @@ namespace IStream.Windows
             ready = ready || state == 3 || state == 4;
             long now = vlc.Time(player);
             if (now >= 0) position = now;
-            startedVideo = startedVideo || vlc.HasVideoOutput(player) != 0 && (state == 3 || now > 0);
-            if (state == 7 || (!startedVideo && (state == 6 || DateTime.UtcNow >= deadline))) { Fail(); return; }
+            startedVideo = startedVideo || (now > 0 && vlc.HasVideoOutput(player) != 0);
+            if (state == 7 || (!startedVideo && (state == 6 || DateTime.UtcNow >= deadline)))
+            {
+                if (!compatible && !startedVideo && ready) _ = RetryVideoOutput();
+                else Fail();
+                return;
+            }
             duration = Math.Max(0L, vlc.Length(player));
             timeline.Enabled = duration > 0 && vlc.Seekable(player) != 0;
             if (!resuming && ready && timeline.Enabled)
@@ -151,7 +163,7 @@ namespace IStream.Windows
                 commit(0, true);
             }
             if (!scrubbing && duration > 0) timeline.Value = (int)Math.Min(timeline.Maximum, Math.Max(0, position) * timeline.Maximum / duration);
-            time.Text = ready ? Format(position) + " / " + Format(duration) : "Opening video…";
+            time.Text = startedVideo ? Format(position) + " / " + Format(duration) : "Opening video…";
             play.Text = state == 3 ? "Pause" : "Play";
         }
 
@@ -196,6 +208,44 @@ namespace IStream.Windows
             if (box.SelectedIndex != index) box.SelectedIndex = index;
         }
 
+        async Task RetryVideoOutput()
+        {
+            compatible = true;
+            await ReleasePlayback();
+            if (IsDisposed || closeRequested) return;
+            ready = resuming = false;
+            position = 0;
+            Start();
+        }
+
+        async Task ReleasePlayback()
+        {
+            poll.Stop();
+            var activePlayer = player;
+            var activeInstance = instance;
+            player = instance = IntPtr.Zero;
+            releasing = true;
+            try
+            {
+                // The renderer can send messages to the video HWND while stopping.
+                // Keep the UI thread and the HWND alive until VLC finishes.
+                await Task.Run(() =>
+                {
+                    if (activePlayer != IntPtr.Zero) { vlc.Stop(activePlayer); vlc.ReleasePlayer(activePlayer); }
+                    if (activeInstance != IntPtr.Zero) vlc.ReleaseInstance(activeInstance);
+                });
+            }
+            finally
+            {
+                releasing = false;
+                if (closeRequested && !IsDisposed)
+                {
+                    allowClose = true;
+                    Close();
+                }
+            }
+        }
+
         void Fail()
         {
             Failed = true;
@@ -203,11 +253,11 @@ namespace IStream.Windows
             Close();
         }
 
-        void Seek(long target) { if (timeline.Enabled) vlc.Seek(player, Math.Max(0, Math.Min(duration, target))); }
+        void Seek(long target) { if (player != IntPtr.Zero && timeline.Enabled) vlc.Seek(player, Math.Max(0, Math.Min(duration, target))); }
 
         void Toggle()
         {
-            if (!ready) return;
+            if (!ready || player == IntPtr.Zero) return;
             if (vlc.State(player) == 3) vlc.Pause(player);
             else
             {
@@ -254,6 +304,15 @@ namespace IStream.Windows
             return base.ProcessCmdKey(ref message, keys);
         }
 
+        protected override void OnFormClosing(FormClosingEventArgs args)
+        {
+            base.OnFormClosing(args);
+            if (args.Cancel || allowClose || (instance == IntPtr.Zero && !releasing)) return;
+            args.Cancel = true;
+            closeRequested = true;
+            if (!releasing) _ = ReleasePlayback();
+        }
+
         protected override void OnFormClosed(FormClosedEventArgs args)
         {
             if (startedVideo && !ended && (resuming || resume < 5)) commit(position / 1000.0, false);
@@ -262,12 +321,7 @@ namespace IStream.Windows
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
-            {
-                poll.Dispose();
-                if (player != IntPtr.Zero) { vlc.Stop(player); vlc.ReleasePlayer(player); player = IntPtr.Zero; }
-                if (instance != IntPtr.Zero) { vlc.ReleaseInstance(instance); instance = IntPtr.Zero; }
-            }
+            if (disposing) poll.Dispose();
             base.Dispose(disposing);
         }
     }

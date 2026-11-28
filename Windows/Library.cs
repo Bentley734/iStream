@@ -164,6 +164,16 @@ namespace IStream.Windows
             return Path.Combine(folder, "Downloads", Path.GetFileName(item.File));
         }
 
+        internal PlaybackSource DownloadedSource(SavedVideo item)
+        {
+            var path = VideoPath(item);
+            return !File.Exists(path) ? null : new PlaybackSource
+            {
+                Url = new Uri(path), Name = item.Name, Detail = "Downloaded",
+                Languages = item.Languages ?? Array.Empty<string>()
+            };
+        }
+
         static bool HasVideoHeader(string path, string extension)
         {
             var bytes = new byte[16];

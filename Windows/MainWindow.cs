@@ -22,7 +22,7 @@ namespace IStream.Windows
         readonly Label heading = Theme.Text("", Theme.Heading);
         readonly Label status = Theme.Text("");
         readonly FlowLayoutPanel toolbar = Theme.Tools();
-        readonly TextBox search = new TextBox { AccessibleName = "Search titles", Width = 270, BorderStyle = BorderStyle.FixedSingle,
+        readonly TextBox search = new TextBox { AccessibleName = "Search titles", Width = 248, BorderStyle = BorderStyle.FixedSingle,
             BackColor = Theme.Surface, ForeColor = Theme.Ink };
         readonly ComboBox origin = Theme.Combo("Catalog", 125);
         readonly ComboBox category = Theme.Combo("Movie category", 160);
@@ -32,7 +32,7 @@ namespace IStream.Windows
         readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         CancellationTokenSource streams = new CancellationTokenSource();
         Screen screen = Screen.Movies, fromDetails = Screen.Movies;
-        readonly Dictionary<Screen, Button> navigation = new Dictionary<Screen, Button>();
+        readonly Dictionary<Screen, GlassButton> navigation = new Dictionary<Screen, GlassButton>();
         bool updatingToolbar, downloading, playing;
         Title detail;
         Episode episode;
@@ -56,29 +56,41 @@ namespace IStream.Windows
             BackColor = Theme.Background;
             AutoScaleMode = AutoScaleMode.Dpi;
             MinimumSize = new Size(840, 525);
-            Size = new Size(1160, 780);
+            Size = new Size(1200, 800);
             StartPosition = FormStartPosition.CenterScreen;
 
-            var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-            shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 194));
+            var shell = new GlassShell { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(9) };
+            shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 226));
             shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            var sidebar = new Panel { Dock = DockStyle.Fill, BackColor = Color.Transparent, Margin = new Padding(0, 0, 8, 0) };
             var rail = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
-                BackColor = Theme.Surface, Padding = new Padding(14, 21, 12, 12), AutoScroll = true };
-            var brand = Theme.Text("iStream", Theme.Heading);
-            brand.Margin = new Padding(6, 0, 0, 23);
-            brand.ForeColor = Theme.Accent;
+                BackColor = Color.Transparent, Padding = new Padding(12, 22, 8, 8), AutoScroll = true };
+            var brand = new Panel { Width = 168, Height = 39, Margin = new Padding(8, 0, 0, 18) };
+            var name = Theme.Text("iStream", Theme.Brand);
+            name.Location = new Point(33, 0);
+            brand.Controls.Add(name);
+            brand.Paint += (_, args) => Theme.DrawIcon(args.Graphics, NavigationIcon.Brand, new Point(0, 8), Theme.Ink, 24);
             rail.Controls.Add(brand);
-            AddNavigation(rail, Screen.Movies, "Movies");
-            AddNavigation(rail, Screen.Television, "TV Shows");
-            AddNavigation(rail, Screen.Anime, "Anime");
-            AddNavigation(rail, Screen.Watchlist, "Watchlist");
-            AddNavigation(rail, Screen.History, "Continue Watching");
-            AddNavigation(rail, Screen.Downloads, "Downloads");
-            var settings = SidebarButton("Settings", OpenSettings);
-            settings.Margin = new Padding(3, 18, 3, 3);
-            rail.Controls.Add(settings);
+            AddNavigation(rail, Screen.Movies, NavigationIcon.Movies, "Movies");
+            AddNavigation(rail, Screen.Television, NavigationIcon.Television, "TV Shows");
+            AddNavigation(rail, Screen.Anime, NavigationIcon.Anime, "Anime");
+            AddNavigation(rail, Screen.Watchlist, NavigationIcon.Watchlist, "Watchlist");
+            AddNavigation(rail, Screen.History, NavigationIcon.History, "Continue Watching");
+            AddNavigation(rail, Screen.Downloads, NavigationIcon.Downloads, "Downloads");
+            EventHandler closeDetails = delegate { if (screen == Screen.Details) Navigate(fromDetails, previousSearch); };
+            rail.Click += closeDetails;
+            brand.Click += closeDetails;
+            name.Click += closeDetails;
+            var bottom = new Panel { Dock = DockStyle.Bottom, Height = 65, Padding = new Padding(13, 9, 15, 13),
+                BackColor = Color.Transparent };
+            var settings = SidebarButton(NavigationIcon.Settings, "Settings", OpenSettings);
+            settings.Dock = DockStyle.Fill;
+            bottom.Controls.Add(settings);
+            sidebar.Controls.Add(rail);
+            sidebar.Controls.Add(bottom);
 
-            var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(22, 15, 22, 12) };
+            var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = Padding.Empty,
+                BackColor = Color.Transparent, Padding = new Padding(20, 16, 14, 12) };
             page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -91,7 +103,7 @@ namespace IStream.Windows
             page.Controls.Add(toolbar, 0, 1);
             page.Controls.Add(body, 0, 2);
             page.Controls.Add(status, 0, 3);
-            shell.Controls.Add(rail, 0, 0);
+            shell.Controls.Add(sidebar, 0, 0);
             shell.Controls.Add(page, 1, 0);
             Controls.Add(shell);
 
@@ -112,18 +124,18 @@ namespace IStream.Windows
             Shown += delegate { Navigate(Screen.Movies); };
         }
 
-        static Button SidebarButton(string text, Action action)
+        static GlassButton SidebarButton(NavigationIcon icon, string text, Action action)
         {
-            var button = Theme.Button(text, action);
-            button.AutoSize = false;
-            button.Size = new Size(155, 41);
-            button.TextAlign = ContentAlignment.MiddleLeft;
+            var button = new GlassButton { Text = text, Icon = icon, AccessibleName = text, UseMnemonic = false,
+                Size = new Size(190, 39), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10, 0, 10, 0),
+                Font = Theme.CardTitle, IsNavigation = true };
+            button.Click += delegate { action(); };
             return button;
         }
 
-        void AddNavigation(FlowLayoutPanel rail, Screen destination, string text)
+        void AddNavigation(FlowLayoutPanel rail, Screen destination, NavigationIcon icon, string text)
         {
-            var button = SidebarButton(text, () => Navigate(destination));
+            var button = SidebarButton(icon, text, () => Navigate(destination));
             navigation.Add(destination, button);
             rail.Controls.Add(button);
         }
@@ -144,7 +156,7 @@ namespace IStream.Windows
             screen = destination;
             status.Text = "";
             foreach (var pair in navigation)
-                pair.Value.ForeColor = pair.Key == screen ? Theme.Accent : Theme.Ink;
+                pair.Value.Selected = pair.Key == screen;
 
             updatingToolbar = true;
             try
@@ -153,8 +165,10 @@ namespace IStream.Windows
                 search.Text = restoredSearch;
                 if (screen == Screen.Movies || screen == Screen.Television || screen == Screen.Anime)
                 {
-                    heading.Text = navigation[screen].Text;
-                    toolbar.Controls.Add(Theme.Text("Search", Theme.Body));
+                    heading.Text = navigation[screen].AccessibleName;
+                    var searchLabel = Theme.Text("Search", Theme.Small);
+                    searchLabel.Margin = new Padding(2, 6, 6, 0);
+                    toolbar.Controls.Add(searchLabel);
                     toolbar.Controls.Add(search);
                     if (screen != Screen.Anime)
                     {
@@ -165,18 +179,18 @@ namespace IStream.Windows
                 }
                 else
                 {
-                    heading.Text = navigation[destination].Text;
+                    heading.Text = navigation[destination].AccessibleName;
                     if (screen == Screen.Downloads) ShowDownloads();
                     else
                     {
                         ClearBody();
-                        var content = MakeGrid();
                         var items = screen == Screen.Watchlist ? library.Values.Watchlist.ToArray() :
                             library.Values.History.GroupBy(item => item.Title.Key).Select(records => records.First().Title).ToArray();
                         if (items.Length == 0)
-                            status.Text = screen == Screen.Watchlist ? "Save movies or shows from their details page." : "Your unfinished titles appear here.";
+                            ShowEmpty(screen == Screen.Watchlist ? "Your watchlist is empty" : "Nothing to continue yet",
+                                screen == Screen.Watchlist ? "Save movies and shows from their details page." : "Partially watched titles appear here.");
                         var token = NewWork();
-                        AddCards(content, items, token);
+                        if (items.Length > 0) AddCards(MakeGrid(), items, token);
                     }
                 }
             }
@@ -238,7 +252,8 @@ namespace IStream.Windows
                 if (token.IsCancellationRequested) return;
                 offset = items.Length;
                 AddCards(content, items, token);
-                status.Text = items.Length == 0 ? "No matching titles." : "";
+                status.Text = "";
+                if (items.Length == 0) ShowEmpty("No matching titles", "Try a different search or category.");
                 if (hasMore)
                 {
                     more = Theme.Button("Load More", () => _ = LoadMore(content, type, query, token));
@@ -296,28 +311,15 @@ namespace IStream.Windows
             {
                 foreach (var item in items)
                 {
-                    var card = new Panel { Width = 152, Height = 270, BackColor = Theme.Surface, Margin = new Padding(5, 5, 11, 13) };
-                    var image = new PictureBox { Location = new Point(7, 7), Size = new Size(138, 184),
-                        BackColor = Color.FromArgb(35, 58, 75), SizeMode = PictureBoxSizeMode.Zoom, Cursor = Cursors.Hand };
-                    var title = Theme.Button(item.Name, () => _ = OpenDetails(item));
-                    title.AutoSize = false;
-                    title.AutoEllipsis = true;
-                    title.UseMnemonic = false;
-                    title.Location = new Point(7, 198);
-                    title.Size = new Size(138, 54);
-                    title.TextAlign = ContentAlignment.MiddleLeft;
-                    title.AccessibleName = item.Name + (String.IsNullOrEmpty(item.Year) ? "" : ", " + item.Year);
-                    title.Font = Theme.CardTitle;
-                    image.Click += delegate { _ = OpenDetails(item); };
-                    card.Controls.AddRange(new Control[] { image, title });
+                    var card = new PosterButton(item, () => _ = OpenDetails(item));
                     content.Controls.Add(card);
-                    _ = SetPoster(image, item, token);
+                    _ = SetPoster(card, card.SetArt, item, token);
                 }
             }
             finally { content.ResumeLayout(); }
         }
 
-        async Task SetPoster(PictureBox box, Title item, CancellationToken token)
+        async Task SetPoster(Control owner, Action<Image> display, Title item, CancellationToken token)
         {
             if (String.IsNullOrEmpty(item.Poster)) return;
             Image art = null;
@@ -326,20 +328,35 @@ namespace IStream.Windows
                 await imageSlots.WaitAsync(token);
                 try
                 {
-                    var bytes = item.PlexServer == null ? await network.Image(item.Poster, token) : await plex.Poster(item, token);
+                    var bytes = item.PlexServer == null ? await CatalogPoster(item.Poster, token) : await plex.Poster(item, token);
                     if (bytes == null || bytes.Length > 8 * 1024 * 1024) return;
                     using (var input = new MemoryStream(bytes))
                     using (var decoded = Image.FromStream(input)) art = new Bitmap(decoded);
                 }
                 finally { imageSlots.Release(); }
-                if (box.IsDisposed || token.IsCancellationRequested) return;
+                if (owner.IsDisposed || token.IsCancellationRequested) return;
                 var poster = art;
-                box.Image = poster;
-                box.Disposed += delegate { poster.Dispose(); };
+                display(poster);
+                owner.Disposed += delegate { poster.Dispose(); };
                 art = null;
             }
             catch (Exception ex) when (ex is ArgumentException || ex is System.Net.Http.HttpRequestException || ex is OperationCanceledException || ex is IOException) { }
             finally { art?.Dispose(); }
+        }
+
+        async Task<byte[]> CatalogPoster(string address, CancellationToken token)
+        {
+            var bytes = await network.Image(address, token);
+            var url = Network.WebUri(address);
+            const string smallPoster = "/poster/small/";
+            if (url?.Host == "images.metahub.space" && url.AbsolutePath.StartsWith(smallPoster, StringComparison.Ordinal) &&
+                bytes?.Length >= 12 && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P')
+            {
+                // Cinemeta can return WebP for small posters. GDI+ can read the larger JPEG variant.
+                var large = new UriBuilder(url) { Path = "/poster/large/" + url.AbsolutePath.Substring(smallPoster.Length) };
+                return await network.Image(large.Uri.AbsoluteUri, token);
+            }
+            return bytes;
         }
 
         async Task OpenDetails(Title item)
@@ -382,6 +399,14 @@ namespace IStream.Windows
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             var info = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false,
                 AutoScroll = true, Padding = new Padding(0, 6, 12, 10) };
+            var poster = new PictureBox { Width = 146, Height = 206, SizeMode = PictureBoxSizeMode.Zoom,
+                Margin = new Padding(3, 0, 3, 10) };
+            if (!String.IsNullOrEmpty(detail.Poster))
+            {
+                info.Controls.Add(poster);
+                _ = SetPoster(poster, art => poster.Image = art, detail, work.Token);
+            }
+            else poster.Dispose();
             var summary = Theme.Text(detail.Summary);
             summary.MaximumSize = new Size(246, 0);
             summary.ForeColor = Theme.Muted;
@@ -428,9 +453,7 @@ namespace IStream.Windows
             streamStatus.ForeColor = Theme.Muted;
             list.Controls.Add(caption, 0, 0);
             list.Controls.Add(streamStatus, 0, 1);
-            available = new ListBox { AccessibleName = "Available streams", Dock = DockStyle.Fill,
-                BackColor = Theme.Surface, ForeColor = Theme.Ink, BorderStyle = BorderStyle.FixedSingle, HorizontalScrollbar = true,
-                IntegralHeight = false, ItemHeight = 28 };
+            available = Theme.List("Available streams");
             available.DoubleClick += delegate { PlayFromList(); };
             available.KeyDown += delegate(object sender, KeyEventArgs args)
             {
@@ -440,6 +463,7 @@ namespace IStream.Windows
             list.Controls.Add(available, 0, 2);
             var buttons = Theme.Tools();
             streamPlay = Theme.Button("Play", PlayFromList);
+            ((GlassButton)streamPlay).Selected = true;
             streamDownload = Theme.Button("Download", () => _ = DownloadFromList());
             buttons.Controls.AddRange(new Control[] { streamPlay, streamDownload, Theme.Button("Refresh", () => _ = LoadStreams()) });
             if (detail.Anime)
@@ -555,13 +579,13 @@ namespace IStream.Windows
                     }
                     if (IsDisposed || lifetime.IsCancellationRequested) return;
                 }
-                MessageBox.Show(this, automatic ? "No eligible streams could be played. Return to the stream list to choose a source."
-                    : "This stream could not be played. Try another source.", "iStream", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                status.Text = automatic ? "No eligible streams could be played. Choose a different source."
+                    : sources[0].Url.IsFile ? "This downloaded video could not be played."
+                    : "This stream could not be played. Try another source.";
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex is InvalidOperationException ? ex.Message : "The video player couldn’t start.",
-                    "iStream", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                status.Text = ex is InvalidOperationException ? ex.Message : "The video player couldn’t start.";
             }
             finally { playing = false; }
         }
@@ -584,21 +608,51 @@ namespace IStream.Windows
             finally { downloading = false; if (!IsDisposed && screen == Screen.Details) SetStreamButtons(); }
         }
 
+        void ShowEmpty(string title, string description)
+        {
+            ClearBody();
+            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+            var heading = Theme.Text(title, Theme.Heading);
+            var note = Theme.Text(description);
+            note.ForeColor = Theme.Muted;
+            heading.Anchor = note.Anchor = AnchorStyles.None;
+            layout.Controls.Add(heading, 0, 1);
+            layout.Controls.Add(note, 0, 2);
+            body.Controls.Add(layout);
+        }
+
         void ShowDownloads()
         {
             ClearBody();
-            var list = new ListBox { Dock = DockStyle.Fill, AccessibleName = "Downloaded videos", IntegralHeight = false,
-                BackColor = Theme.Surface, ForeColor = Theme.Ink, BorderStyle = BorderStyle.FixedSingle };
-            list.Items.AddRange(library.Values.Downloads.Where(item => File.Exists(library.VideoPath(item))).ToArray());
+            ClearToolbar();
+            var items = library.Values.Downloads.Where(item => File.Exists(library.VideoPath(item))).ToArray();
+            if (items.Length == 0)
+            {
+                ShowEmpty("No downloads yet", "Download a video to watch it offline.");
+                return;
+            }
+
+            var list = Theme.List("Downloaded videos");
+            list.Items.AddRange(items);
             Action open = () =>
             {
                 var item = list.SelectedItem as SavedVideo;
                 if (item == null) return;
-                if (!File.Exists(library.VideoPath(item))) { ShowDownloads(); return; }
-                Play(item.Title, item.Episode, new PlaybackSource { Url = new Uri(library.VideoPath(item)), Name = item.Name, Detail = "Downloaded", Languages = item.Languages ?? new string[0] });
+                var source = library.DownloadedSource(item);
+                if (source == null) { ShowDownloads(); return; }
+                Play(item.Title, item.Episode, source);
             };
             list.DoubleClick += delegate { open(); };
-            ClearToolbar();
+            list.KeyDown += (_, args) =>
+            {
+                if (args.KeyCode == Keys.Enter) { args.Handled = args.SuppressKeyPress = true; open(); }
+            };
+            list.SelectedIndex = 0;
             toolbar.Controls.Add(Theme.Button("Play Download", open));
             toolbar.Controls.Add(Theme.Button("Delete Download", () =>
             {
@@ -614,7 +668,6 @@ namespace IStream.Windows
                 catch (IOException) { status.Text = "The download could not be deleted."; }
             }));
             body.Controls.Add(list);
-            if (list.Items.Count == 0) status.Text = "No downloads yet. Pick a compatible stream to download.";
         }
 
         void OpenSettings()

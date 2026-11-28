@@ -13,6 +13,9 @@ namespace IStream.Windows
         [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
         static extern IntPtr GetProcAddress(IntPtr module, string name);
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        static extern IntPtr GetModuleHandle(string name);
+
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate IntPtr New(int count, IntPtr args);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate void Release(IntPtr item);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] internal delegate IntPtr CreatePlayer(IntPtr instance);
@@ -26,7 +29,11 @@ namespace IStream.Windows
         internal readonly New Create;
         internal readonly Release ReleaseInstance, ReleasePlayer, ReleaseMedia, Pause, Stop;
         internal readonly CreatePlayer Player;
-        internal readonly CreateMedia Media;
+        readonly CreateMedia openLocation, openPath;
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        delegate int SetVariable(IntPtr item, IntPtr name, int type, long value);
+        readonly SetVariable setVariable;
+        internal readonly bool IsWine;
         internal readonly SetPointer SetMedia, Window, AddOption, Crop;
         internal readonly IntValue Play, State, Seekable, HasVideoOutput, Subtitle, Audio;
         internal readonly SetInt SetSubtitle, SetAudio;
@@ -73,7 +80,12 @@ namespace IStream.Windows
             ReleaseInstance = Bind<Release>(module, "libvlc_release");
             Player = Bind<CreatePlayer>(module, "libvlc_media_player_new");
             ReleasePlayer = Bind<Release>(module, "libvlc_media_player_release");
-            Media = Bind<CreateMedia>(module, "libvlc_media_new_location");
+            openLocation = Bind<CreateMedia>(module, "libvlc_media_new_location");
+            openPath = Bind<CreateMedia>(module, "libvlc_media_new_path");
+            var core = LoadLibraryEx(Path.Combine(root, "libvlccore.dll"), IntPtr.Zero, 0x0100 | 0x0800);
+            if (core == IntPtr.Zero) throw new InvalidOperationException("Couldn’t load the native video engine.");
+            setVariable = Bind<SetVariable>(core, "var_SetChecked");
+            IsWine = GetProcAddress(GetModuleHandle("ntdll.dll"), "wine_get_version") != IntPtr.Zero;
             ReleaseMedia = Bind<Release>(module, "libvlc_media_release");
             SetMedia = Bind<SetPointer>(module, "libvlc_media_player_set_media");
             Window = Bind<SetPointer>(module, "libvlc_media_player_set_hwnd");
@@ -134,6 +146,33 @@ namespace IStream.Windows
             var symbol = GetProcAddress(module, name);
             if (symbol == IntPtr.Zero) throw new EntryPointNotFoundException(name);
             return (T)(object)Marshal.GetDelegateForFunctionPointer(symbol, typeof(T));
+        }
+
+        internal IntPtr OpenMedia(IntPtr instance, Uri url)
+        {
+            var pointer = Utf8(url.IsFile ? url.LocalPath : url.AbsoluteUri);
+            try { return (url.IsFile ? openPath : openLocation)(instance, pointer); }
+            finally { Marshal.FreeHGlobal(pointer); }
+        }
+
+        internal void UseCompatibleVideoOutput(IntPtr player)
+        {
+            // VLC 3.0.24 resets these player variables when set_hwnd attaches the video surface.
+            SetPlayerOption(player, "avcodec-hw", "none");
+            SetPlayerOption(player, "vout", "direct3d9,wingdi");
+        }
+
+        void SetPlayerOption(IntPtr player, string name, string value)
+        {
+            var key = Utf8(name);
+            var text = Utf8(value);
+            try
+            {
+                // vlc_value_t is an eight-byte union. VLC copies the UTF-8 string before returning.
+                if (setVariable(player, key, 0x0040, text.ToInt64()) != 0)
+                    throw new InvalidOperationException("Couldn’t configure the native video engine.");
+            }
+            finally { Marshal.FreeHGlobal(text); Marshal.FreeHGlobal(key); }
         }
 
         internal void Option(IntPtr media, string value)
