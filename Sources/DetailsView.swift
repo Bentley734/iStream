@@ -386,6 +386,20 @@ struct PlaybackView: View {
             }
         }
         .background { Color.black.ignoresSafeArea() }
+        #elseif os(iOS)
+        Group {
+            if failed {
+                VStack(spacing: 0) {
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                    failureMessage
+                }
+            } else {
+                player.id(attempt)
+            }
+        }
+        .background { Color.black.ignoresSafeArea() }
         #else
         VStack(spacing: 0) {
             HStack {

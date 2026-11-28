@@ -40,6 +40,23 @@ struct NativeVideoPlayer: View {
     }
     #endif
 
+    #if os(iOS)
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @State private var phoneControlsVisible = true
+    @State private var phoneTrackMenu: PhoneTrackMenu?
+    @GestureState private var touchingSlider = false
+
+    private enum PhoneTrackMenu: String {
+        case audio = "Audio", subtitles = "Subtitles"
+    }
+
+    private var phoneControlsCanHide: Bool {
+        phoneControlsVisible && ready && !ended && !scrubbing && !touchingSlider &&
+            phoneTrackMenu == nil && !voiceOverEnabled
+    }
+    #endif
+
     #if os(macOS)
     @Environment(\.macVideoPresentation) private var presentation
     @State private var isFullscreen = false
@@ -84,6 +101,8 @@ struct NativeVideoPlayer: View {
     @ViewBuilder private var playerLayout: some View {
         #if os(tvOS)
         tvPlayer
+        #elseif os(iOS)
+        phonePlayer
         #else
         VStack(spacing: 8) {
             drawable.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -268,36 +287,175 @@ struct NativeVideoPlayer: View {
     }
     #endif
 
+    #if os(iOS)
+    private var phonePlayer: some View {
+        ZStack {
+            drawable
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
+            if ready {
+                Button {
+                    phoneControlsVisible.toggle()
+                    recordControlActivity()
+                } label: {
+                    Color.clear
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Show playback controls")
+                .accessibilityHidden(phoneControlsVisible)
+                .ignoresSafeArea()
+            } else {
+                ProgressView("Opening video…").allowsHitTesting(false)
+            }
+
+            if phoneControlsVisible || !ready {
+                VStack(spacing: 0) {
+                    HStack {
+                        Button("Close", systemImage: "xmark") { dismiss() }
+                        if let playbackTitle { Text(playbackTitle).font(.headline).lineLimit(1) }
+                        Spacer()
+                    }
+                    .padding()
+                    .background {
+                        LinearGradient(colors: [.black.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom)
+                            .ignoresSafeArea(edges: .top)
+                            .allowsHitTesting(false)
+                    }
+                    Spacer()
+                    if ready {
+                        controls
+                            .background {
+                                LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .top, endPoint: .bottom)
+                                    .ignoresSafeArea(edges: .bottom)
+                                    .allowsHitTesting(false)
+                            }
+                    }
+                }
+                .allowsHitTesting(phoneTrackMenu == nil)
+                .accessibilityHidden(phoneTrackMenu != nil)
+            }
+
+            if let phoneTrackMenu {
+                Color.black.opacity(0.55)
+                    .ignoresSafeArea()
+                    .onTapGesture(perform: closePhoneTrackMenu)
+                    .accessibilityHidden(true)
+                phoneTracks(phoneTrackMenu)
+            }
+        }
+        .foregroundStyle(.white)
+        .preferredColorScheme(.dark)
+        .task(id: phoneControlsCanHide) {
+            guard phoneControlsCanHide else { return }
+            recordControlActivity()
+            while !Task.isCancelled {
+                let deadline = session.lastPhoneActivity.advanced(by: .seconds(3))
+                if deadline <= .now {
+                    phoneControlsVisible = false
+                    return
+                }
+                do { try await ContinuousClock().sleep(until: deadline) }
+                catch { return }
+            }
+        }
+        .onChange(of: ended) { _, finished in
+            if finished { phoneControlsVisible = true }
+        }
+    }
+
+    private func phoneTracks(_ menu: PhoneTrackMenu) -> some View {
+        let tracks = menu == .audio ? audioTracks : [PlaybackTrack(id: -1, name: "Off")] + subtitles
+        let selected = menu == .audio ? selectedAudio : selectedSubtitle
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(menu.rawValue).font(.headline).accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(spacing: 4) {
+                    ForEach(tracks) { track in
+                        Button {
+                            if menu == .audio { selectAudioManually(track.id) }
+                            else { selectSubtitleManually(track.id) }
+                            closePhoneTrackMenu()
+                        } label: {
+                            HStack {
+                                Text(track.name)
+                                Spacer()
+                                if selected == track.id { Image(systemName: "checkmark") }
+                            }
+                            .padding(10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected == track.id ? .isSelected : [])
+                    }
+                }
+            }
+            .frame(height: min(CGFloat(tracks.count) * 48, 240))
+            Button("Done", action: closePhoneTrackMenu)
+        }
+        .padding(20)
+        .background(.regularMaterial, in: .rect(cornerRadius: 18))
+        .frame(maxWidth: 400)
+        .padding(24)
+    }
+
+    private func closePhoneTrackMenu() {
+        phoneTrackMenu = nil
+        recordControlActivity()
+    }
+    #endif
+
     #if !os(tvOS)
     private var controls: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                Button("Back 10 seconds", systemImage: "gobackward.10") { seek(current - 10) }
-                    .labelStyle(.iconOnly).disabled(!seekable)
-                Button(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill", action: toggle)
-                    .labelStyle(.iconOnly).disabled(!ready)
-                Button("Forward 10 seconds", systemImage: "goforward.10") { seek(current + 10) }
-                    .labelStyle(.iconOnly).disabled(!seekable)
+                transportButton("Back 10 seconds", icon: "gobackward.10") { seek(current - 10) }
+                    .disabled(!seekable)
+                transportButton(playing ? "Pause" : "Play", icon: playing ? "pause.fill" : "play.fill", action: toggle)
+                    .disabled(!ready)
+                transportButton("Forward 10 seconds", icon: "goforward.10") { seek(current + 10) }
+                    .disabled(!seekable)
                 Text(time(current)).monospacedDigit()
                 Slider(value: Binding(get: { scrubbing ? scrubPosition : min(current, max(duration, 1)) },
-                                      set: { scrubPosition = $0; if !scrubbing { seek($0) } }),
+                                      set: {
+                                          recordControlActivity()
+                                          scrubPosition = $0
+                                          if !scrubbing { seek($0) }
+                                      }),
                        in: 0...max(duration, 1)) { Text("Playback position") }
                 onEditingChanged: { editing in
+                    recordControlActivity()
                     if editing { scrubPosition = current }
                     else { seek(scrubPosition) }
                     scrubbing = editing
-                }.disabled(!seekable || duration <= 0)
-                Text(time(duration)).monospacedDigit()
-                Button(fillsViewport ? "Fit Video" : "Fill Screen",
-                       systemImage: fillsViewport ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
-                    toggleFill()
                 }
-                .labelStyle(.iconOnly)
+                #if os(iOS)
+                .simultaneousGesture(DragGesture(minimumDistance: 0).updating($touchingSlider) { _, isTouching, _ in
+                    isTouching = true
+                })
+                #endif
+                .disabled(!seekable || duration <= 0)
+                Text(time(duration)).monospacedDigit()
+                transportButton(fillsViewport ? "Fit Video" : "Fill Screen",
+                                icon: fillsViewport ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                action: toggleFill)
                 .help(fillsViewport ? "Fit Video" : "Fill Screen")
             }
             .font(.callout)
             .padding(.horizontal, 16).padding(.bottom, 10)
             HStack {
+                #if os(iOS)
+                if audioTracks.count > 1 {
+                    Button("Audio", systemImage: "waveform") { phoneTrackMenu = .audio }
+                }
+                if !subtitles.isEmpty {
+                    Button("Subtitles", systemImage: "captions.bubble") { phoneTrackMenu = .subtitles }
+                }
+                #else
                 if audioTracks.count > 1 {
                     Picker("Audio", selection: Binding(get: { selectedAudio }, set: {
                         selectAudioManually($0)
@@ -314,12 +472,34 @@ struct NativeVideoPlayer: View {
                         ForEach(subtitles) { Text($0.name).tag($0.id) }
                     }
                 }
+                #endif
                 if let fallback { Button("Use Compatibility Mode") { fallback(current) } }
             }
             .font(.callout).padding(.horizontal, 16).padding(.bottom, 8)
         }
     }
+    private func transportButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button {
+            recordControlActivity()
+            action()
+        } label: {
+            #if os(iOS)
+            Label(title, systemImage: icon)
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 34, minHeight: 44)
+                .contentShape(Rectangle())
+            #else
+            Label(title, systemImage: icon).labelStyle(.iconOnly)
+            #endif
+        }
+    }
     #endif
+
+    private func recordControlActivity() {
+        #if os(iOS)
+        session.lastPhoneActivity = .now
+        #endif
+    }
 
     private func toggleFill() {
         let fill = !fillsViewport
@@ -545,6 +725,8 @@ private final class PlaybackSession: ObservableObject {
 
     #if os(tvOS)
     var lastRemoteActivity = ContinuousClock.now
+    #elseif os(iOS)
+    var lastPhoneActivity = ContinuousClock.now
     #endif
 }
 
