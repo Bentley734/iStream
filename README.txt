@@ -1,4 +1,4 @@
-iStream 0.2.5 development preview
+iStream 0.2.7 development preview
 
 A native Streamer replacement built with iPlex components.
 Targets macOS 14+, iOS/iPadOS 17+, and tvOS 17+.

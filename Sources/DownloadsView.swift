@@ -84,6 +84,13 @@ struct DownloadsView: View {
 
     var body: some View {
         VStack(spacing: 12) {
+            #if os(tvOS)
+            VStack(alignment: .leading, spacing: 20) {
+                Text("Downloads").font(.system(size: 56, weight: .bold)).accessibilityAddTraits(.isHeader)
+                search.accessibilityIdentifier("tv.downloads.search")
+            }
+            .padding(.horizontal, 12).padding(.top, 20)
+            #else
             ViewThatFits(in: .horizontal) {
                 HStack {
                     heading.fixedSize()
@@ -96,6 +103,7 @@ struct DownloadsView: View {
                 }
             }
             .padding(.horizontal, 28).padding(.vertical, 20)
+            #endif
 
             if !downloads.active.isEmpty {
                 ScrollView {
@@ -110,7 +118,12 @@ struct DownloadsView: View {
                             }
                         }
                     }.padding(.horizontal, 28)
-                }.frame(maxHeight: min(170, CGFloat(downloads.active.count) * 50))
+                }
+                #if os(tvOS)
+                .frame(maxHeight: min(250, CGFloat(downloads.active.count) * 80))
+                #else
+                .frame(maxHeight: min(170, CGFloat(downloads.active.count) * 50))
+                #endif
             }
 
             if visibleDownloads.isEmpty {
@@ -125,7 +138,12 @@ struct DownloadsView: View {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         ForEach(visibleDownloads) { item in downloadRow(item) }
                     }.padding(.horizontal, 28).padding(.top, 12)
-                }.frame(maxWidth: 720, maxHeight: .infinity)
+                }
+                #if os(tvOS)
+                .focusSection()
+                #else
+                .frame(maxWidth: 720, maxHeight: .infinity)
+                #endif
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -182,7 +200,12 @@ struct DownloadsView: View {
                     }
                     Spacer(minLength: 0)
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }
+            #if os(tvOS)
+            .buttonStyle(.bordered)
+            #else
+            .buttonStyle(.plain)
+            #endif
             #if !os(tvOS)
             if let file = downloads.file(for: item) {
                 Button("Save a copy", systemImage: "square.and.arrow.up") {

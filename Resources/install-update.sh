@@ -16,6 +16,11 @@ finish() {
   /bin/rmdir "$stage" 2>/dev/null || true
 }
 
+refresh_bundle_timestamp() {
+  # Launch Services uses the outer bundle's modification date to detect a replacement.
+  /usr/bin/touch -m "$target" || echo 'Could not refresh the app bundle modification time.'
+}
+
 tries=0
 while kill -0 "$pid" 2>/dev/null; do
   tries=$((tries + 1)); [ "$tries" -gt 60 ] && exit 1
@@ -25,6 +30,7 @@ done
 replacement_installed=false
 if /bin/mv "$next" "$target"; then
   replacement_installed=true
+  refresh_bundle_timestamp
 fi
 if [ "$replacement_installed" = true ] && "$opener" -n "$target" --args --update-ack "$ack"; then
   tries=0
@@ -51,6 +57,7 @@ if [ "$replacement_installed" = true ] && [ -e "$target" ]; then
 fi
 [ ! -e "$target" ] && [ ! -L "$target" ] || exit 1
 /bin/mv "$backup" "$target" || exit 1
+refresh_bundle_timestamp
 /bin/rm -rf "$next"
 finish
 "$opener" -n "$target"

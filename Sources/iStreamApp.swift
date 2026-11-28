@@ -74,6 +74,9 @@ struct RootView: View {
     @MusicAppearance private var appearance
     @State private var selection: Section = .movies
     @State private var detailPath: [Media] = []
+    #if os(tvOS)
+    @FocusState private var focusedSection: Section?
+    #endif
     #if os(iOS)
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
     #endif
@@ -82,11 +85,30 @@ struct RootView: View {
     }
     private var root: some View {
         #if os(tvOS)
-        TabView {
-            ForEach(Section.allCases) { section in
-                NavigationStack { navigationContent(section) }.tabItem { Label(section.rawValue, systemImage: section.icon) }
+        NavigationStack(path: $detailPath) {
+            HStack(alignment: .top, spacing: 32) {
+                TVNavigationRail(title: "iStream") {
+                    ForEach(Section.allCases) { section in
+                        TVRailButton(title: section.rawValue, icon: section.icon, selected: selection == section) {
+                            selection = section
+                        }
+                        .focused($focusedSection, equals: section)
+                        .accessibilityIdentifier("tv.section." + section.rawValue)
+                    }
+                }
+                content(selection)
+                    .id(selection)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .focusSection()
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .defaultFocus($focusedSection, selection)
+            .onExitCommand(perform: focusedSection == nil ? { focusedSection = selection } : nil)
+            .navigationDestination(for: Media.self) { DetailsView(initial: $0) }
+            .toolbar(.hidden, for: .navigationBar)
         }
+        .background { StreamBackground() }
         #elseif os(macOS)
         HStack(spacing: 0) {
             desktopSidebar.frame(width: 216)
@@ -176,7 +198,12 @@ struct PosterView: View {
         VStack(alignment: .leading, spacing: 10) {
             poster
                 .frame(width: posterWidth, height: posterWidth * 1.5).clipped().clipShape(RoundedRectangle(cornerRadius: 14))
+            #if os(tvOS)
+            Text(media.title).font(.system(size: 25, weight: .semibold)).lineLimit(2)
+                .frame(width: posterWidth, height: 62, alignment: .topLeading)
+            #else
             Text(media.title).font(.headline).lineLimit(2).frame(width: posterWidth, height: 44, alignment: .topLeading)
+            #endif
             Text(media.year).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }.frame(width: posterWidth, alignment: .leading).padding(8).musicGlass(appearance, radius: 14, interactive: true).contentShape(Rectangle())
     }
@@ -222,6 +249,55 @@ struct CatalogView: View {
         return query.isEmpty ? list : list.filter { $0.title.localizedCaseInsensitiveContains(query) }
     }
     var body: some View {
+        catalog
+            .onChange(of: plex.linked) { _, linked in if !linked && catalogOrigin == "plex" { catalogOrigin = "discover" } }
+            .task(id: "\(section.rawValue)|\(query)|\(revision)|\(catalogOrigin)|\(plex.stateKey)") { await load() }
+    }
+
+    private var catalog: some View {
+        #if os(tvOS)
+        VStack(alignment: .leading, spacing: 20) {
+            Text(section.rawValue).font(.system(size: 56, weight: .bold)).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 18) {
+                TextField("Search " + section.rawValue, text: $query)
+                    .accessibilityIdentifier("tv.catalog.search")
+                if !local {
+                    Picker("Catalog", selection: $catalogOrigin) {
+                        Text("Discover").tag("discover")
+                        Text("Plex Library").tag("plex")
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
+            .focusSection()
+            GeometryReader { viewport in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 30) {
+                        if loading { ProgressView("Loading titles…") }
+                        if let error {
+                            Text(error).foregroundStyle(.secondary)
+                            Button("Try Again") { revision += 1 }.buttonStyle(.bordered)
+                        }
+                        if shown.isEmpty && !loading && error == nil {
+                            ContentUnavailableView("No titles yet", systemImage: section.icon,
+                                description: Text(local ? subtitle : "Try another search."))
+                                .frame(minHeight: 320)
+                        }
+                        posterGrid(availableWidth: max(1, viewport.size.width - 28))
+                        if hasMore {
+                            Button(loadingMore ? "Loading…" : "Load More") { Task { await loadMore() } }
+                                .buttonStyle(.bordered).disabled(loadingMore || loading)
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .focusSection()
+        }
+        .padding(.top, 20)
+        .padding(.horizontal, 12)
+        #else
         GeometryReader { viewport in
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -260,8 +336,7 @@ struct CatalogView: View {
         .streamPageBackground()
         .navigationTitle(section.rawValue)
         .searchable(text: $query, prompt: "Search \(section.rawValue)")
-        .onChange(of: plex.linked) { _, linked in if !linked && catalogOrigin == "plex" { catalogOrigin = "discover" } }
-        .task(id: "\(section.rawValue)|\(query)|\(revision)|\(catalogOrigin)|\(plex.stateKey)") { await load() }
+        #endif
     }
     private func posterGrid(availableWidth: CGFloat) -> some View {
         let layout = VideoPosterGridLayout(availableWidth: availableWidth)
@@ -269,7 +344,13 @@ struct CatalogView: View {
             ForEach(shown, id: \.key) { media in
                 NavigationLink(value: media) {
                     PosterView(media: media, posterWidth: layout.posterWidth)
-                }.buttonStyle(.plain)
+                }
+                #if os(tvOS)
+                .buttonStyle(.card)
+                .accessibilityIdentifier("tv.poster." + media.key)
+                #else
+                .buttonStyle(.plain)
+                #endif
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -325,8 +406,13 @@ struct VideoPosterGridLayout {
     let columns: [GridItem]
     let posterWidth: CGFloat
     init(availableWidth: CGFloat) {
+        #if os(tvOS)
+        let preferred: CGFloat = 208
+        let spacing: CGFloat = 26
+        #else
         let preferred: CGFloat = 150
         let spacing: CGFloat = 18
+        #endif
         let count = max(1, Int((availableWidth + spacing) / (preferred + spacing)))
         let fitted = floor((availableWidth - CGFloat(count - 1) * spacing) / CGFloat(count))
         let cardWidth = max(32, min(fitted, floor(preferred * 1.3)))
@@ -338,7 +424,7 @@ struct VideoPosterGridLayout {
 extension View {
     func streamPageBackground() -> some View {
         background {
-            #if !os(macOS)
+            #if os(iOS)
             StreamBackground()
             #endif
         }

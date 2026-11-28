@@ -24,11 +24,55 @@ struct DetailsView: View {
     @State private var playback: Playback?
     @State private var revision = 0
     @State private var showSourceStatus = false
+    #if os(tvOS)
+    @Environment(\.dismiss) private var dismiss
+    @State private var choosingEpisode = false
+    @State private var choosingAudio = false
+    @State private var selectedSeason: Int?
+
+    private var orderedEpisodes: [Episode] {
+        media.episodes.sorted {
+            ($0.season == 0 ? Int.max : $0.season, $0.episode, $0.id)
+                < ($1.season == 0 ? Int.max : $1.season, $1.episode, $1.id)
+        }
+    }
+    #endif
     var media: Media { detail ?? initial }
     var episode: Episode? { media.episodes.first { $0.id == selectedEpisode } }
     var requestKey: String { "\(plex.stateKey)|\(detailLoaded)|\(media.tmdbID ?? 0)|\(library.websites.filter(\.enabled).map(\.id).joined())|\(selectedEpisode ?? "movie")|\(revision)|\(library.addons.filter(\.enabled).map(\.id).joined())" }
     var visibleStreams: [Stream] { report.streams.filter { audioLanguage.matches($0, includeUnknown: includeUnknown) } }
     var body: some View {
+        detailLayout
+        .task {
+            do {
+                detail = try await library.source(for: initial).details(initial)
+                detailLoaded = true
+                if media.type == "series" && media.episodes.isEmpty { loading = false }
+                let previousEpisode = library.history.first { $0.media.key == initial.key && !$0.completed }?.episode?.id
+                #if os(tvOS)
+                selectedEpisode = media.episodes.first { $0.id == previousEpisode }?.id ?? orderedEpisodes.first?.id
+                #else
+                selectedEpisode = media.episodes.first { $0.id == previousEpisode }?.id ?? media.episodes.first?.id
+                #endif
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription; loading = false }
+            }
+        }
+        .task(id: requestKey) { await loadStreams() }
+        #if os(macOS)
+        .sheet(item: $playback) { PlaybackView(playback: $0).environmentObject(library) }
+        #else
+        .fullScreenCover(item: $playback) { PlaybackView(playback: $0).environmentObject(library) }
+        #endif
+    }
+    @ViewBuilder private var detailLayout: some View {
+        #if os(tvOS)
+        tvDetail
+            .toolbar(.hidden, for: .navigationBar)
+            .onExitCommand { dismiss() }
+            .fullScreenCover(isPresented: $choosingEpisode) { episodeBrowser }
+            .sheet(isPresented: $choosingAudio) { audioSettings }
+        #else
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 hero
@@ -59,63 +103,174 @@ struct DetailsView: View {
                 #if !os(tvOS)
                 BrowserSources(media: media, episode: episode)
                 #endif
-                if loading { ProgressView("Checking sources…") }
-                if !loading && visibleStreams.isEmpty && !report.streams.isEmpty {
-                    Text("No streams are tagged with the chosen audio language. Select All languages to see every result.").foregroundStyle(.secondary)
-                }
-                if let error { Text(error).foregroundStyle(.orange) }
-                ForEach(visibleStreams) { stream in
-                    HStack(spacing: 12) {
-                    Button {
-                        playback = Playback(media: media, episode: episode, stream: stream)
-                    } label: {
-                        HStack(spacing: 16) {
-                            Image(systemName: "play.circle.fill").font(.title)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(stream.name).font(.headline)
-                                Text(stream.detail).font(.caption).lineLimit(3).foregroundStyle(.secondary)
-                                Text(stream.audioLanguages.isEmpty ? "Audio language unknown" : stream.audioLanguages.compactMap(AudioLanguage.init(rawValue:)).map(\.label).joined(separator: " · "))
-                                    .font(.caption2).foregroundStyle(appearance.accent)
-                                if let record = library.record(media, episode: episode), !record.completed {
-                                    Text("Resume at \(Int(record.seconds) / 60):\(String(format: "%02d", Int(record.seconds) % 60))").font(.caption).foregroundStyle(.mint)
-                                }
-                            }
-                            Spacer()
-                        }.padding(20).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                        downloadControl(for: stream).padding(.trailing, 16)
-                    }.musicGlass(appearance, radius: 18, interactive: true)
-                }
-                if !report.messages.isEmpty {
-                    Button { showSourceStatus.toggle() } label: {
-                        Label("Source status (\(report.messages.count))", systemImage: showSourceStatus ? "chevron.down" : "chevron.right")
-                    }.buttonStyle(.plain)
-                    if showSourceStatus {
-                        ForEach(Array(report.messages.enumerated()), id: \.offset) { _, message in
-                            Text(message).font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-                }
+                streamResults
             }.padding(28)
         }
         .streamPageBackground().navigationTitle(media.title)
-        .task {
-            do {
-                detail = try await library.source(for: initial).details(initial)
-                detailLoaded = true
-                if media.type == "series" && media.episodes.isEmpty { loading = false }
-                selectedEpisode = library.history.first { $0.media.key == initial.key && !$0.completed }?.episode?.id ?? media.episodes.first?.id
-            } catch {
-                if !Task.isCancelled { self.error = error.localizedDescription; loading = false }
-            }
-        }
-        .task(id: requestKey) { await loadStreams() }
-        #if os(macOS)
-        .sheet(item: $playback) { PlaybackView(playback: $0).environmentObject(library) }
-        #else
-        .fullScreenCover(item: $playback) { PlaybackView(playback: $0).environmentObject(library) }
         #endif
     }
+
+    @ViewBuilder private var streamResults: some View {
+        if loading { ProgressView("Checking sources…") }
+        if !loading && visibleStreams.isEmpty && !report.streams.isEmpty {
+            Text("No streams are tagged with the chosen audio language. Select All languages to see every result.").foregroundStyle(.secondary)
+        }
+        if let error { Text(error).foregroundStyle(.orange) }
+        ForEach(visibleStreams) { stream in
+            HStack(spacing: 12) {
+            Button {
+                playback = Playback(media: media, episode: episode, stream: stream)
+            } label: {
+                HStack(spacing: 16) {
+                    Image(systemName: "play.circle.fill").font(.title)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(stream.name).font(.headline)
+                        Text(stream.detail).font(.caption).lineLimit(3).foregroundStyle(.secondary)
+                        Text(stream.audioLanguages.isEmpty ? "Audio language unknown" : stream.audioLanguages.compactMap(AudioLanguage.init(rawValue:)).map(\.label).joined(separator: " · "))
+                            .font(.caption2).foregroundStyle(appearance.accent)
+                        if let record = library.record(media, episode: episode), !record.completed {
+                            Text("Resume at \(Int(record.seconds) / 60):\(String(format: "%02d", Int(record.seconds) % 60))").font(.caption).foregroundStyle(.mint)
+                        }
+                    }
+                    Spacer()
+                }.padding(20).contentShape(Rectangle())
+            }
+            #if os(tvOS)
+            .buttonStyle(TVFocusStyle())
+            #else
+            .buttonStyle(.plain)
+            #endif
+                downloadControl(for: stream).padding(.trailing, 16)
+            }.musicGlass(appearance, radius: 18, interactive: true)
+        }
+        #if os(tvOS)
+        if !loading && visibleStreams.isEmpty && report.streams.isEmpty && error == nil {
+            ContentUnavailableView("No streams available", systemImage: "play.slash",
+                                   description: Text("Try refreshing or select another episode."))
+        }
+        #endif
+        if !report.messages.isEmpty {
+            Button { showSourceStatus.toggle() } label: {
+                Label("Source status (\(report.messages.count))", systemImage: showSourceStatus ? "chevron.down" : "chevron.right")
+            }
+            #if os(tvOS)
+            .buttonStyle(.bordered)
+            #else
+            .buttonStyle(.plain)
+            #endif
+            if showSourceStatus {
+                ForEach(Array(report.messages.enumerated()), id: \.offset) { _, message in
+                    Text(message).font(.callout).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    #if os(tvOS)
+    private var tvDetail: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            TVActionButton(title: "Back to Browse", icon: "chevron.backward") { dismiss() }
+            HStack(alignment: .top, spacing: 36) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        artwork.frame(width: 136, height: 204).clipShape(.rect(cornerRadius: 12))
+                        information
+                        if media.type == "series" {
+                            if let episode {
+                                Text("S\(episode.season) · E\(episode.episode) — \(episode.title)")
+                                    .font(.callout).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            TVActionButton(title: "Choose Episode", icon: "list.bullet") {
+                                selectedSeason = episode?.season
+                                choosingEpisode = true
+                            }
+                            .disabled(media.episodes.isEmpty)
+                            if detailLoaded && media.episodes.isEmpty {
+                                Text("No episodes are available.").font(.callout).foregroundStyle(.secondary)
+                            }
+                        }
+                        if !media.summary.isEmpty {
+                            Text(media.summary).font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16)
+                }
+                .frame(width: 480)
+                .focusSection()
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Available Streams").font(.system(size: 46, weight: .bold))
+                        .accessibilityAddTraits(.isHeader)
+                    HStack(spacing: 18) {
+                        TVActionButton(title: "Audio: " + audioLanguage.label, icon: "waveform") { choosingAudio = true }
+                        TVActionButton(title: "Refresh", icon: "arrow.clockwise") { revision += 1 }
+                            .disabled(loading)
+                    }
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 14) { streamResults }
+                            .padding(14)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .focusSection()
+            }
+        }
+        .padding(24)
+        .background { StreamBackground() }
+    }
+
+    private var episodeBrowser: some View {
+        let seasons = Set(media.episodes.map(\.season)).sorted {
+            ($0 == 0 ? Int.max : $0) < ($1 == 0 ? Int.max : $1)
+        }
+        return VStack(alignment: .leading, spacing: 20) {
+            TVActionButton(title: "Done", icon: "chevron.backward") { choosingEpisode = false }
+            Text("Choose Episode").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            HStack(alignment: .top, spacing: 36) {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(seasons, id: \.self) { season in
+                            TVRailButton(title: season == 0 ? "Specials" : "Season \(season)", icon: "tv",
+                                         selected: (selectedSeason ?? seasons.first) == season) {
+                                selectedSeason = season
+                            }
+                        }
+                    }.padding(12)
+                }.frame(width: 300).focusSection()
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(orderedEpisodes.filter { $0.season == (selectedSeason ?? seasons.first) }) { item in
+                            TVRailButton(title: "\(item.episode). \(item.title)", icon: "play",
+                                         selected: selectedEpisode == item.id) {
+                                selectedEpisode = item.id
+                                choosingEpisode = false
+                            }
+                        }
+                    }.padding(12)
+                }.focusSection()
+            }
+        }
+        .padding(28)
+        .background { StreamBackground() }
+        .onExitCommand { choosingEpisode = false }
+    }
+
+    private var audioSettings: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            Text("Stream Audio").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            Picker("Audio language", selection: $audioLanguage) {
+                ForEach(AudioLanguage.allCases) { Text($0.label).tag($0) }
+            }.pickerStyle(.menu)
+            Toggle("Include streams with unknown audio", isOn: $includeUnknown)
+                .disabled(audioLanguage == .all)
+            Button("Done") { choosingAudio = false }.buttonStyle(.bordered)
+        }
+        .padding(36)
+        .onExitCommand { choosingAudio = false }
+    }
+    #endif
     @ViewBuilder private func downloadControl(for stream: Stream) -> some View {
         if stream.downloadableExtension != nil {
             let id = DownloadedVideo.sourceID(media, episode: episode, stream: stream)
@@ -221,7 +376,10 @@ struct PlaybackView: View {
                 player.id(retry)
             }
         }
-        .background(.black)
+        .background { Color.black.ignoresSafeArea() }
+        #if os(tvOS)
+        .onExitCommand { dismiss() }
+        #endif
         #if os(macOS)
         .frame(minWidth: 820, minHeight: 540)
         .onDisappear { presentation.end() }

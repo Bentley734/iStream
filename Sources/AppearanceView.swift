@@ -12,6 +12,10 @@ struct AppearanceView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
+                #if os(tvOS)
+                Text("Settings").font(.system(size: 56, weight: .bold)).accessibilityAddTraits(.isHeader)
+                TVAppIconView()
+                #endif
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Glass surfaces").font(.title2.bold())
                     Picker("Tint", selection: $tint) {
@@ -41,9 +45,6 @@ struct AppearanceView: View {
                     Text("Animation pauses when the app is inactive and respects Reduce Motion. Reduce Transparency uses an opaque background.")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(24).musicGlass(appearance, radius: 24)
-                #if os(tvOS)
-                TVAppIconView()
-                #endif
                 UpdatesView()
             }.frame(maxWidth: 900).padding(28).frame(maxWidth: .infinity)
         }

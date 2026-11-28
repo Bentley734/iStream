@@ -22,6 +22,11 @@ for target in macOS iOS tvOS; do
         -derivedDataPath "$project/build/$target" CODE_SIGNING_ALLOWED=NO build
     app="$project/build/$target/Build/Products/$products/iStream.app"
     if [[ "$target" == macOS ]]; then
+        icon="$(plutil -extract CFBundleIconFile raw "$app/Contents/Info.plist")"
+        if [[ ! -s "$app/Contents/Resources/${icon%.icns}.icns" ]]; then
+            echo "Missing macOS app icon: $icon" >&2
+            exit 1
+        fi
         codesign --force --deep --sign - "$app"
         codesign --verify --deep --strict "$app"
         ditto "$app" "$project/dist/iStream.app"

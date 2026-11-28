@@ -3,6 +3,7 @@ import AppKit
 import SwiftUI
 import Foundation
 import CryptoKit
+import CoreServices
 
 final class UpdateOperation: NSObject, URLSessionDataDelegate {
     private let lock = NSLock()
@@ -286,6 +287,12 @@ final class MacAppUpdates: ObservableObject {
         do {
             try Data("ready".utf8).write(to: ack, options: .atomic)
             acknowledged = true
+            // The previous version may have installed this bundle with an older helper.
+            let bundleURL = Bundle.main.bundleURL
+            Task.detached(priority: .utility) {
+                let status = LSRegisterURL(bundleURL as CFURL, true)
+                if status != 0 { NSLog("Could not refresh iStream registration after update: %d", status) }
+            }
         } catch {
             NSLog("Could not acknowledge app update: %@", error.localizedDescription)
         }
