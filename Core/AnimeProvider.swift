@@ -131,6 +131,7 @@ struct AnimeProvider: MediaProvider {
 
     private func resolve(_ site: AnimeSite, media: Media, episode: Int) async -> [Stream] {
         switch site.adapter {
+        case "kotoplay": return await KotoPlayResolver(http: http).streams(site: site, media: media, episode: episode)
         case "animex": return await AnimeXResolver(http: http).streams(site: site, media: media, episode: episode)
         case "anilight": return await AniLightResolver(http: http).streams(site: site, media: media, episode: episode)
         case "animo": return await AnimoResolver(http: http).streams(site: site, media: media, episode: episode)

@@ -1,6 +1,6 @@
 [
   {"id": "animepahe", "name": "AnimePahe", "homepage": "https://animepahe.pw"},
-  {"id": "kotoplay", "name": "KotoPlay", "homepage": "https://kotoplay.to", "path": "/search", "query": "keyword"},
+  {"id": "kotoplay", "name": "KotoPlay", "homepage": "https://kotoplay.to", "adapter": "kotoplay", "path": "/search", "query": "keyword"},
   {"id": "animesuge", "name": "AnimeSuge", "homepage": "https://animesuge.cz", "path": "/filter", "query": "keyword"},
   {"id": "reanime", "name": "Re:ANIME", "homepage": "https://reanime.cz", "path": "/search", "query": "q"},
   {"id": "anidream", "name": "AniDream", "homepage": "https://anidream.to", "path": "/browse", "query": "q"},

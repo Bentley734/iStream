@@ -1,4 +1,4 @@
-iStream 0.2.9 development preview
+iStream 0.2.10 development preview
 
 A native Streamer replacement built with iPlex components.
 Targets macOS 14+, Windows with .NET Framework 4.8+, iOS/iPadOS 17+, and tvOS 17+.
@@ -15,8 +15,8 @@ What's included:
   and supplies audio-language tags when available.
 - Watch in browser links for nine starred FMHY sites on macOS and iOS.
 - Anime has its own AniList catalog, episode picker, and source settings.
-  AnimeX, AniLight and AniMoTVSlash play directly when compatible videos are available.
-  AnimeX and AniLight offer original-language and English dub streams where available.
+  KotoPlay, AnimeX, AniLight and AniMoTVSlash play directly when compatible videos are available.
+  KotoPlay, AnimeX and AniLight offer original-language and English dub streams where available.
   Watch in Browser on
   macOS, iPhone, iPad, and Windows lists 70 sites in FMHY order. Apple TV
   shows playable in-app streams.

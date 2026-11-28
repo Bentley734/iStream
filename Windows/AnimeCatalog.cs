@@ -47,6 +47,9 @@ namespace IStream.Windows
             {
                 switch (site.adapter)
                 {
+                    case "kotoplay":
+                        yield return StreamSources.Optional(() => new KotoPlayResolver(network).Streams(site, title, episode, token), token);
+                        break;
                     case "animex":
                         yield return StreamSources.Optional(() => new AnimeXResolver(network).Streams(site, title, episode, token), token);
                         break;
